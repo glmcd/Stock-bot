@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "38"
+VERSION = "39"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -277,7 +277,7 @@ class Test:
     def __init__(self, folder):
         self.id = folder.name
         self.files = bot.Files(folder)
-        self.files.on_loss_limit = lambda: self.save(on=False, stopped="loss")
+        self.files.on_sold_out = lambda why: self.save(on=False, stopped=why)
         self.info = read_json(self.files.info)
         self.lock = threading.RLock()
         self.api = None
@@ -333,8 +333,39 @@ class Test:
 
     def stop(self):
         """Stop on the person's request. It then stays off when the app is reopened."""
+        if self.selling() == "you":         # so that starting again later doesn't carry on selling
+            bot.write_file(self.files.sell_all, "cancel")
         self.stop_event.set()
         self.save(on=False)
+
+    def selling(self):
+        """"you" or "loss" while everything is being sold, otherwise None."""
+        try:
+            asked = self.files.sell_all.read_text(encoding="utf-8").strip()
+        except OSError:
+            asked = None
+        closing = self.files.load_picks()["closing"]
+        if asked == "cancel" and closing == "you":
+            return None
+        return "you" if asked == "sell" or closing == "you" else "loss" if closing else None
+
+    def pause_buying(self, on):
+        if on:
+            bot.write_file(self.files.no_buying, today())
+        else:
+            self.files.no_buying.unlink(missing_ok=True)
+        self.files.log("You paused buying. The bot still watches and sells." if on else "Buying is on again.")
+        self.files.wake.set()
+
+    def sell_everything(self, cancel):
+        if cancel:
+            if self.selling() == "you":
+                bot.write_file(self.files.sell_all, "cancel")
+        else:
+            bot.write_file(self.files.sell_all, "sell")
+            if not self.running():
+                self.start()
+        self.files.wake.set()
 
     def wait(self, seconds):
         if self.thread:
@@ -413,6 +444,7 @@ class Test:
                 "count": len(trades), "costs": costs(trades),
                 "spy": self.info.get("spy") if self.ended else (spy_cache.get(self.id) or {}).get("percent"),
                 "rules": rules, "hold": bool(self.info.get("hold")), "stopped": self.info.get("stopped"),
+                "no_buying": self.files.no_buying.exists(), "selling": None if self.ended else self.selling(),
                 "paused": self.running() and read_json(self.files.picks).get("paused") == today(),
                 "connected": self.api is not None, "connecting": self.connecting,
                 "running": self.running(), "stopping": self.running() and self.stop_event.is_set(),
@@ -704,7 +736,9 @@ def buy_now(test, symbol, dollars, kind=None):
         raise ValueError("the amount must be from $1 to $100,000")
     if test.info.get("hold"):
         raise ValueError("this test only holds SPY, so other buys would spoil the comparison")
-    if test.info.get("stopped") or test.files.load_picks()["closing"]:
+    if test.selling() == "you":
+        raise ValueError("this test is selling everything, so it can't buy")
+    if test.info.get("stopped") == "loss" or test.files.load_picks()["closing"]:
         raise ValueError("this test hit its total loss limit, so it isn't buying")
     if not bot.is_coin(symbol) and not test.api.clock()["is_open"]:
         raise ValueError("the stock market is closed, so stocks can't be bought right now. Coins can")
@@ -962,10 +996,14 @@ GROUPS = (("Buying", ("weekly_buy_dollars", "dip_percent", "auto_max_stocks", "a
                       "daily_loss_sells")))
 
 
+SIMPLE = ("max_total_dollars", "total_loss_percent")     # what the short version of the Rules tab shows
+
+
 def rule_boxes():
     html = ""
     for title, keys in GROUPS:
-        html += f'<fieldset><legend>{title}</legend><div class="grid">'
+        adv = " data-adv" if title == "Selling" else ""
+        html += f'<fieldset{adv}><legend>{title}</legend><div class="grid">'
         if title == "Buying":
             html += ('<label data-auto>Strategy<select name="strategy">'
                      + "".join(f'<option value="{k}">{v}</option>' for k, v in STRATEGY_NAMES.items())
@@ -976,7 +1014,7 @@ def rule_boxes():
         for key in (k for k in keys if k in RULES):
             label, low, high, whole = RULES[key]
             unit = " (%)" if "percent" in key else " ($)" if "dollars" in key else ""
-            html += (f'<label{SHOWN_FOR.get(key, "")}>{label}{unit}'
+            html += (f'<label{SHOWN_FOR.get(key, "")}{"" if key in SIMPLE else " data-adv"}>{label}{unit}'
                      f'<input type="number" name="{key}" min="{low}" max="{high}" '
                      f'step="{1 if whole else "any"}" required></label>')
         html += "</div>"
@@ -999,11 +1037,11 @@ def rule_boxes():
         if title == "Limits":
             html += ('<div class="soft" style="margin-top:10px">If a test falls this far below where it started, the '
                      'bot sells everything in it and stops. Set it to 0 to turn that off. Stocks can only be sold '
-                     'while the market is open, and a fast drop can go past the limit.<span data-auto> Set the '
+                     'while the market is open, and a fast drop can go past the limit.<span data-auto data-adv> Set the '
                      'amount in things that move together to 100 for no limit.</span></div>')
         for key in (k for k in keys if k in SWITCHES):
             label, about = SWITCHES[key]
-            html += (f'<label class="tick sw"{" data-auto" if key.startswith("auto_") else ""}>'
+            html += (f'<label class="tick sw" data-adv{" data-auto" if key.startswith("auto_") else ""}>'
                      f'<input type="checkbox" name="{key}"><span>{label}<span class="soft">{about}</span></span></label>')
         html += "</fieldset>"
     return html
@@ -1752,7 +1790,7 @@ def send_ping(link):
 def all_well():
     """True if every test that should be running is getting through."""
     return all(t.running() and t.health()["ok"] for t in active() if t.info.get("on")) and not any(
-        t.info.get("stopped") for t in active())
+        t.info.get("stopped") == "loss" for t in active())
 
 
 def keep_pinging():
@@ -1830,6 +1868,78 @@ def chart(test, symbol, span):
             "names": names_for([symbol], test.api)}
 
 
+def clock_time(moment):
+    """3:15 PM, with the day if it isn't today."""
+    text = moment.strftime("%I:%M %p").lstrip("0")
+    return text if moment.date() == datetime.now().date() else f"{moment:%A} at {text}"
+
+
+def how_many(number, most, thing):
+    return f"{number} of up to {most} {thing}{'' if most == 1 else 's'}"
+
+
+def doing(test, cfg, clock, account, positions, trades):
+    """What the bot is up to, in a few plain sentences."""
+    opens = clock_time(datetime.fromisoformat(clock["next_open"].replace("Z", "+00:00")).astimezone().replace(tzinfo=None))
+    is_open, picks = clock["is_open"], test.files.load_picks()
+    if not test.running():
+        if not positions:
+            return ["Stopped. It holds nothing."]
+        return ["Stopped. Nobody is watching what it holds" + (
+            ", except the hard stops already set at Alpaca." if picks["stops"] else ".")]
+    selling = test.selling()
+    if selling:
+        stocks = any(p.get("asset_class") != "crypto" for p in positions.values())
+        return ["Selling everything" + (" because it hit its total loss limit." if selling == "loss" else ".")
+                + (f" Stocks will be sold when the market opens, {opens}." if stocks and not is_open else "")
+                + " Then it stops."]
+    if test.info.get("hold"):
+        return ["Holding SPY for good, so there is nothing to do." if positions else
+                "Buying SPY now." if is_open else f"It will buy SPY when the market opens, {opens}."]
+    found, dip, mine = [], cfg["strategy"] == "dip", list(cfg["symbols"])
+    invested, buy = sum(float(p["cost_basis"]) for p in positions.values()), cfg["weekly_buy_dollars"]
+    full = False
+    if cfg["auto_pick"]:
+        coins = 0 if dip else min(cfg["auto_max_coins"], bot.COIN_CAPS.get(cfg["risk_level"], cfg["auto_max_coins"]))
+        held = {kind: sum(bot.is_coin(s) == kind for s in picks["picks"]) for kind in (False, True)}
+        slots = [how_many(held[False], cfg["auto_max_stocks"], "stock")] if cfg["auto_max_stocks"] else []
+        slots += [how_many(held[True], coins, "coin")] if coins else []
+        found.append("The bot has picked " + (" and ".join(slots) or "nothing, because its limits are set to 0") + ".")
+        full = held[False] >= cfg["auto_max_stocks"] and held[True] >= coins
+        due = test.files.scan_at
+        scan = f"Next scan at {clock_time(datetime.fromtimestamp(due))}." if due and due > time.time() else "Scanning now."
+        found.append(scan if is_open else f"The stock market opens {opens}." + (f" Until then it only looks at coins. {scan}"
+                                                                              if coins else ""))
+    blocked = None
+    if test.files.no_buying.exists():
+        blocked = "you paused buying. It still watches and sells"
+    elif picks["paused"] == today():
+        return ["It hit its daily loss limit, sold everything, and is waiting until tomorrow."]
+    elif float(account["equity"]) - float(account["last_equity"]) <= -cfg["daily_loss_limit_dollars"]:
+        blocked = "it hit its daily loss limit. It can buy again tomorrow"
+    elif picks["buys"] == [today(), cfg["max_buys_per_day"]]:
+        blocked = "it made the most buys allowed in a day"
+    elif invested + buy > cfg["max_total_dollars"]:
+        blocked = (f"${invested:,.0f} is invested, and another ${buy:,.0f} would go over your "
+                   f"${cfg['max_total_dollars']:,.0f} limit")
+    elif buy > float(account.get("cash", "inf")):
+        blocked = "there isn't enough cash left"
+    elif full and not cfg["also_mine"]:
+        blocked = "it already holds as many as you allow"
+    if (mine and (not cfg["auto_pick"] or cfg["also_mine"])) and not blocked:
+        monday = datetime.now().date() - timedelta(days=datetime.now().weekday())
+        done = {t["symbol"] for t in trades if t["reason"] == "weekly buy" and t["time"][:10] >= monday.isoformat()}
+        left = [s for s in mine if s not in done and float((positions.get(bot.plain(s)) or {}).get("cost_basis") or 0)
+                + buy <= cfg["max_dollars_per_symbol"]]
+        found.append("Your list is bought for this week. The next round starts Monday." if not left else
+                     f"Still to buy from your list this week: {', '.join(left[:6])}" + (" and more." if len(left) > 6 else "."))
+    elif not cfg["auto_pick"] and not mine:
+        found.append("Your list is empty, so there is nothing to buy.")
+    if blocked:
+        found.append(f"Not buying now, because {blocked}.")
+    return found
+
+
 def status(test):
     if test.api is None:
         return {"connected": False, "connecting": test.connecting}
@@ -1874,6 +1984,7 @@ def status(test):
             "stop": stops.get(bot.plain(p["symbol"])),
         } for p in positions.values()],
         "trades": trades,
+        "doing": doing(test, cfg, clock, account, positions, read_trades(test.files.trades)),
         "log": tail(test.files.activity, 12)[::-1],
         "revert": to_original(test, cfg),
         "rules": cfg,
@@ -1895,7 +2006,7 @@ html{scrollbar-gutter:stable}.wrap{max-width:1100px;margin:auto;padding:0 20px}
 header{position:relative;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:18px 0 14px}
 h1{font-size:16px;font-weight:600;margin:0;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px}h1 .tr{display:flex;align-items:center;gap:14px}h1 .tr{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}h1 .tr button{font-weight:600}h1 span{font-weight:400;color:var(--soft);white-space:nowrap}h1 div:first-child span{font-size:14px;margin-left:6px}
 h2{font-size:18px;font-weight:600;margin:0 0 4px}h3{font-size:16px;font-weight:600;margin:0 0 8px}
-#light{flex:1 1 200px;min-width:0}#ls{min-height:21px}header>#toggle{min-width:112px}#toggle.gone{visibility:hidden}#lt{font-size:24px;font-weight:600;display:flex;align-items:center;gap:10px;line-height:1.3}
+#light{flex:1 1 200px;min-width:0}#ls{min-height:21px}header>#toggle{min-width:142px}#toggle.gone{visibility:hidden}#lt{font-size:24px;font-weight:600;display:flex;align-items:center;gap:10px;line-height:1.3}
 #lt::before{content:"";width:12px;height:12px;border-radius:50%;background:currentColor;flex:none}
 #light.on #lt{color:var(--up)}#light.warn #lt{color:var(--warn)}#light.off #lt{color:var(--down)}
 .soft{color:var(--soft);font-size:14px}.up{color:var(--up)}.down{color:var(--down)}
@@ -1966,6 +2077,9 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #hm{width:40px;height:40px;padding:0;flex:none;border-color:transparent;color:var(--ink);display:grid;place-items:center}#hm:hover{background:var(--bg)}
 #hm i,#hm i::before,#hm i::after{display:block;width:20px;height:2px;border-radius:1px;background:currentColor}#hm i{position:relative}#hm i::before,#hm i::after{content:"";position:absolute;left:0;top:-6px}#hm i::after{top:6px}
 #hm[aria-expanded=true] i{background:transparent}#hm[aria-expanded=true] i::before{top:0;transform:rotate(45deg)}#hm[aria-expanded=true] i::after{top:0;transform:rotate(-45deg)}
+.sv{margin:0 0 22px}.seg{display:inline-flex;border:1px solid var(--edge);border-radius:6px;overflow:hidden}.seg button{border:0;border-radius:0;background:transparent;color:var(--soft);padding:6px 16px;font-size:14px}.seg button[aria-pressed=true]{background:var(--wash);color:var(--ink)}#sx{margin-top:8px;max-width:760px}#rf.simple [data-adv]{display:none!important}
+.do{background:var(--wash);border-radius:8px;padding:14px 18px;margin-bottom:28px;max-width:760px}.do h2{font-size:15px;margin:0 0 2px}.do p{margin:2px 0}.do .btns{margin-top:10px}.tc .do{padding:10px 14px;margin:14px 0 0;font-size:14px}
+#st button.ch{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);border-color:var(--line);padding:12px 16px;margin-top:10px}#st button.ch:hover{background:var(--wash)}#st .ch span{display:block;font-weight:400;font-size:14px;color:var(--soft)}#st .ch.stop b{color:var(--down)}#st .btns{margin-top:14px}#st{width:min(520px,calc(100vw - 24px))}
 #sp{position:absolute;z-index:7;right:0;width:min(360px,100%);max-height:calc(100vh - 90px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:4px 18px;font-size:15px}
 #sp section{padding:14px 0;border-top:1px solid var(--line)}#sp #se+section{border-top:0}#sp h2,#sp summary{font-size:15px;font-weight:600;margin:0}#sp label.tick{margin:0}#sp .tick .sub{display:block}#sp p,#sp ol{margin:8px 0;font-size:14px}#sp ol{padding-left:20px}#sp #se{margin:14px 0 0}#lk{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:8px}#hf{display:grid;gap:10px;justify-items:start}#hf label{width:100%}#hs2,#im{margin-top:6px}
 #nf section{display:grid;gap:16px}#nf h3{margin:0;outline:0}#nf .tick b{font-weight:600}#nf .tick .sub{display:block}#we{color:var(--down);margin:0}
@@ -2016,6 +2130,7 @@ __W2__</section>
 
 <div id="all" hidden><div id="cards"></div></div>
 <div data-panel="overview" hidden>
+<div id="do" class="do"><h2>What it's doing</h2><div id="dt"></div><div class="btns" id="db"></div></div>
 <section class="block"><div class="value" id="eq"></div><div><span id="today"></span><span id="since"></span></div><div id="vs" class="vs"></div><div id="vg" class="vg"></div><div id="vk" class="key" hidden><span>This test</span><span class="k2">Same money in SPY</span></div><div class="soft" id="state" style="margin-top:12px"></div></section>
 <section class="block"><div class="rh"><h2>Holding now</h2><button id="bn" class="quiet small">Buy a stock or coin</button></div><div id="hs"></div><div id="tg" class="tog"></div><div id="pos"></div></section>
 <section class="block" id="sb" hidden><h2>Sold recently</h2><div class="soft" style="margin-bottom:6px">Changed your mind? You can buy these again.</div><div id="sl"></div></section>
@@ -2041,6 +2156,7 @@ __W2__</section>
 <fieldset><legend>Who picks what to trade?</legend><label class="tick"><input type="radio" name="mode" id="mbot"> The bot picks</label><label class="tick"><input type="radio" name="mode" id="mboth"> Both: the bot picks, and also buys from my list every week</label><label class="tick"><input type="radio" name="mode" id="mme"> I pick</label></fieldset>
 <section class="block" id="list"><h3>Your stocks and coins</h3><div class="soft" style="margin-bottom:6px">The bot buys each one once a week, using "Dollars per buy". To buy something once, use "Buy a stock or coin" on Overview.</div><div id="syms"></div>
 <form id="add" class="row"><label>Type<select id="kind"><option value="stock">Stock or fund</option><option value="coin">Coin</option></select></label><label>Symbol<input id="sym" placeholder="AAPL" autocomplete="off" spellcheck="false" required></label><button class="quiet">Add</button></form></section>
+<div id="sv" class="sv"><div class="seg" role="group" aria-label="How many settings to show"><button type="button" data-s="1">Simple</button><button type="button" data-s="">All settings</button></div><div class="soft" id="sx"></div></div>
 <form id="rf">__RULES__<div id="ra" role="status"></div><button id="rs" disabled>Save rules</button> <button type="button" id="ru" class="quiet" hidden>Undo changes</button> <span id="rm" class="soft" role="status"></span></form>
 <section class="block" id="ob" style="margin-top:32px"><h3>Original settings</h3><p id="ot" class="soft" style="margin-top:0"></p><button id="og" class="quiet">Revert to original settings</button></section>
 <section class="block" style="margin-top:32px"><h3>Share these settings</h3><p class="soft" style="margin-top:0">Saves this test's settings as a file. Anyone with this version of the app can load it when they create a new test, using their own keys. The file never includes your keys, account details, holdings, or trades.</p><button id="ex" class="quiet">Export settings</button> <span id="em" class="soft" role="status"></span></section>
@@ -2053,6 +2169,7 @@ __W2__</section>
 <h3 style="margin-top:26px">End this test</h3><p class="soft">Stops it, removes its keys from this computer, and takes it off Overview. The results stay in the list, nothing is sold, and you can run it again later with its keys.</p><button id="end" class="stop">End test</button></section></div>
 
 </main>
+<dialog id="st" aria-labelledby="sh"><h2 id="sh"></h2><div id="sc"></div><p id="sr" class="down" role="alert" hidden></p><div class="btns"><button id="sq" class="quiet">Cancel</button></div></dialog>
 <dialog id="bd" aria-labelledby="bt"><h2 id="bt"></h2><p id="bi" class="soft"></p><form id="bf" class="narrow"><label id="bw">For which test?<select id="bx"></select></label><div id="bk" class="row2"><label>Type<select id="by"><option value="stock">Stock or fund</option><option value="coin">Coin</option></select></label><label>Symbol<input id="bs" placeholder="AAPL" autocomplete="off" spellcheck="false"></label></div><label>Dollars to buy<input id="ba" type="number" min="1" max="100000" step="any" required></label><p id="be" role="alert" class="down" style="margin:0" hidden></p><div class="btns"><button id="bg">Buy</button><button type="button" id="bc" class="quiet">Cancel</button></div></form></dialog>
 <dialog id="gd" aria-labelledby="gt"><div class="dtop"><div><h2 id="gt"></h2><div id="gn" class="soft"></div></div><button id="gx" class="quiet small">Close</button></div>
 <div id="gr" role="group" aria-label="Time range"><button data-r="day">Day</button><button data-r="week">Week</button><button data-r="month">Month</button><button data-r="year">Year</button></div>
@@ -2236,7 +2353,7 @@ function pills(){const L=live();$("bar").hidden=!L.length;if(!L.length)return;co
 $("sw").onclick=()=>openMenu(!menu);document.addEventListener("pointerdown",e=>{if(menu&&!$("bar").contains(e.target))openMenu(false)});
 $("bar").onkeydown=e=>{if(!menu)return;const B=[...$("pills").children],i=B.indexOf(document.activeElement),m={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:B.length-1}[e.key];if(e.key=="Escape"){e.preventDefault();openMenu(false,true)}else if(e.key=="Tab")openMenu(false);else if(m!=null){e.preventDefault();B[Math.max(0,Math.min(B.length-1,m))].focus()}};
 $("add-test").onclick=()=>{openMenu(false);if(keepEdits())return;edited(false);creating=true;again=null;if(!$("new").hidden)wizOpen();say();pills();show();$("nn").focus()};
-document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(creating){creating=false;again=null;pills()}say();show();scrollTo(0,0);if(tab=="insights"&&!all)loadInsights();if(tab=="recap")loadRecap();if(tab=="market")loadMarket();if(tab=="taxes")loadTaxes()});
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(creating){creating=false;again=null;pills()}say();show();scrollTo(0,0);if(tab=="overview"&&!all)load();if(tab=="insights"&&!all)loadInsights();if(tab=="recap")loadRecap();if(tab=="market")loadMarket();if(tab=="taxes")loadTaxes()});
 function table(box,heads,rows,empty){box.replaceChildren();if(!rows.length){box.append(el("p",empty,"soft"));return}
  const t=el("table"),h=t.insertRow();heads.forEach(x=>h.append(el("th",x)));
  rows.forEach(r=>{const w=t.insertRow();r.forEach(x=>{const c=w.insertCell();if(x instanceof Node){c.append(x);return}if(x.graph)c.append(x.t.slice(0,-x.graph.length),symbol(x.graph));else c.textContent=x.t??x;if(x.note)c.append(el("div",x.note,"sub"));c.className=(x.c||"")+(x.wrap||x.note?"":" n")})});box.append(t)}
@@ -2286,14 +2403,15 @@ const boards={};
 async function loadAll(){const L=live();await Promise.all(L.map(async t=>{try{boards[t.id]=await call("/api/status",null,t.id);boards[t.id].error=null;Object.assign(names,boards[t.id].names)}catch(e){boards[t.id]={...boards[t.id],error:e.message}}}));cards()}
 function cards(){if(!all)return;const f=document.activeElement,key=f&&$("cards").contains(f)?f.dataset.k:null;$("cards").replaceChildren(...live().map(t=>{
  const d=boards[t.id],c=el("section",null,"tc"),h=el("div",null,"head"),l=el("div"),nm=el("button",t.name,"sym"),b=el("button",t.stopping?"Stopping":t.running?"Stop":"Start",(t.running?"stop":"")+" small");
- nm.title="Open this test";nm.dataset.k="n"+t.id;nm.onclick=()=>{choose(t.id);scrollTo(0,0)};l.append(nm,el("div",t.running?(t.paused&&t.ok?"Paused until tomorrow":t.ok?"Running":"Not getting through"):t.connecting?"Connecting":t.stopped=="loss"?"Stopped by the total loss limit":"Stopped","st "+(t.running?(t.ok?"on":"warn"):"off")));
- b.disabled=t.stopping||!t.connected;b.dataset.k="b"+t.id;b.setAttribute("aria-label",b.textContent+" "+t.name);b.onclick=()=>{b.disabled=true;act(t.running?"/api/stop":"/api/start",{},t.id).then(ok=>{if(!ok)b.disabled=false})};h.append(l,b);c.append(h);
+ nm.title="Open this test";nm.dataset.k="n"+t.id;nm.onclick=()=>{choose(t.id);scrollTo(0,0)};l.append(nm,el("div",t.running?(!t.ok?"Not getting through":t.selling?"Selling everything":t.paused?"Paused until tomorrow":t.no_buying?"Running, buying paused":"Running"):t.connecting?"Connecting":t.stopped=="loss"?"Stopped by the total loss limit":t.stopped=="sold"?"Sold everything and stopped":"Stopped","st "+(t.running?(t.ok?"on":"warn"):"off")));
+ b.disabled=t.stopping||!t.connected;b.dataset.k="b"+t.id;b.setAttribute("aria-label",b.textContent+" "+t.name);b.onclick=()=>{if(t.running)return stopChoices(tests.find(x=>x.id==t.id));b.disabled=true;act("/api/start",{},t.id).then(ok=>{if(!ok)b.disabled=false})};h.append(l,b);c.append(h);
  const v=d?.equity??t.end;c.append(el("div",v==null?"":usd(v),"big"));
  if(v!=null&&t.start!=null){const x=v-t.start;c.append(el("div",flat(x)?"Level since "+day(t.from):chg(x)+" ("+pct(x/t.start*100)+") since "+day(t.from),tone(x)))}
  {const w=el("div",null,"vs");w.append(...versus(v,t.start,d?.spy??t.spy,t.costs));c.append(w)}
  if(d?.error)c.append(el("p",d.error,"soft"));
  if(!d||(!d.connected&&!d.error)){if(d&&!t.connecting){const k=el("button","Enter keys","quiet small");k.style.marginTop="12px";k.onclick=()=>choose(t.id);c.append(k)}return c}
  if(!d.connected)return c;
+ if(d.doing?.length){const w=el("div",null,"do");w.append(...d.doing.map(x=>el("p",x)));c.append(w)}
  c.append(el("h3","Holding now"));if(!d.positions.length)c.append(el("div","Nothing yet.","soft"));else{const x=el("div",total(d.positions));x.style.marginBottom="8px";c.append(x);const tt=togetherText(d);if(tt){x.style.marginBottom="0";c.append(el("div",tt,"tog soft"))}}
  c.append(...split(d.positions,p=>{const m=el("div",null,"mini"),a=el("div"),s=symbol(full(p),t.id);s.dataset.k="s"+t.id+p.symbol;a.append(s,el("div",names[p.symbol.replace("/","")]||"","sub"),el("div",held(p)+", "+usd(p.value),"amt"));m.append(a,never(d.rules)?el("div","Holding","sub"):track(p,d.rules),(()=>{const z=el("div",null,"end");z.append(el("div",pct(p.percent),tone(p.gain)));if(!never(d.rules))z.append(sellButton(p,d.rules,t.id));return z})());return m}));
  c.append(el("h3","Latest trades"));if(!d.trades.length)c.append(el("div","None yet.","soft"));
@@ -2311,7 +2429,7 @@ async function load(){if(all)return loadAll();try{const id=sel;if(!id)return;con
  Object.assign(names,d.names);const r=rules=d.rules;board=d;if(failed){failed=false;say()}
  $("eq").textContent=usd(d.equity);$("today").textContent=flat(d.today)?"No change today":chg(d.today)+" today";$("today").className=tone(d.today);
  $("since").textContent=d.since?(flat(d.since.change)?", level":", "+chg(d.since.change)+" ("+pct(d.since.change/d.since.start*100)+")")+" since "+day(d.since.date):"";$("since").className=d.since?tone(d.since.change):"";
- $("vs").replaceChildren(...(d.since?versus(d.equity,d.since.start,d.spy,mine()?.costs,r.total_loss_percent):[]));valueGraph(id);
+ doingBox(d,mine());$("vs").replaceChildren(...(d.since?versus(d.equity,d.since.start,d.spy,mine()?.costs,r.total_loss_percent):[]));valueGraph(id);
  $("state").textContent=d.market_open?"The stock market is open.":"The stock market is closed until "+new Date(d.next_open).toLocaleString([],{weekday:"long",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+". Coins trade any time.";
  $("hs").textContent=d.positions.length?total(d.positions):"";{const t=togetherText(d);$("tg").replaceChildren();if(t){const b=el("button","See which","link");b.onclick=()=>document.querySelector("[data-tab=insights]").click();$("tg").append(t+" ",b)}}if(tab=="insights"&&Date.now()-iat>60000)loadInsights();$("pos").replaceChildren(...(d.positions.length?split(d.positions,p=>holding(p,r)):[el("p","Nothing yet. The bot's buys will show up here.","soft")]));
  $("bn").hidden=never(r);trades=d.trades;paintTrades();soldList(d);
@@ -2330,7 +2448,21 @@ stratSel.onchange=()=>{const s=stratSel.value,n=s==rules.strategy?rules:STRATS[s
 function edited(x){dirty=x;$("rs").disabled=!x;$("ru").hidden=!x;document.querySelector("[data-tab=rules]").textContent=x?"Rules (not saved)":"Rules"}
 $("f").onsubmit=async e=>{e.preventDefault();if(await act("/api/connect",{key:$("k").value,secret:$("s").value,save:$("save").checked}))$("f").reset()};
 $("nc").onclick=()=>{creating=false;again=null;$("nf").reset();say();pills();show()};
-$("toggle").onclick=async()=>{$("toggle").disabled=true;await act(mine()?.running?"/api/stop":"/api/start",{});buttons()};
+$("toggle").onclick=async()=>{if(mine()?.running)return stopChoices(mine());$("toggle").disabled=true;await act("/api/start",{});buttons()};
+// ---- stopping, in three strengths
+function stopChoices(t){const d=boards[t.id]||(t.id==sel?board:null),n=d?.positions?.length,go=(path,body)=>async()=>{$("sc").querySelectorAll("button").forEach(b=>b.disabled=true);$("sr").hidden=true;try{await call(path,body,t.id);$("st").close();await pulse();await load()}catch(x){$("sr").textContent=x.message;$("sr").hidden=false;$("sc").querySelectorAll("button").forEach(b=>b.disabled=false)}};
+ const ch=(name,about,f,c)=>{const b=el("button",null,"ch"+(c||""));b.append(el("b",name),el("span",about));b.onclick=f;return b},L=[];$("sr").hidden=true;$("sh").textContent=t.name;
+ if(t.selling=="you")L.push(ch("Keep what's left","Stops selling. Goes back to its usual rules.",go("/api/sellall",{cancel:true})));
+ else if(!t.selling&&!t.hold)L.push(t.no_buying?ch("Resume buying","It can buy again at its next scan.",go("/api/buying",{on:true})):ch("Pause buying","It still watches what it holds and sells by your rules. It just won't buy.",go("/api/buying",{on:false})));
+ L.push(ch("Stop everything","Keeps what it holds, but nothing is bought, sold, or watched until you start it again."+(t.rules?.broker_stops?" Hard stops already at Alpaca stay in place.":""),go("/api/stop",{})));
+ if(!t.selling)L.push(ch("Sell all and stop",(n==null?"Sells everything it holds":n?(n==1?"Sells its one holding":"Sells all "+n+" holdings"):"It holds nothing now, so it just stops")+(n===0?"":". Coins sell right away. Stocks sell when the market is open, so keep the app running until then")+".",()=>{if(confirm("Sell everything in "+t.name+" and stop it?\n\nSales can't be undone."))go("/api/sellall",{})()}," stop"));
+ $("sc").replaceChildren(...L);if(!$("st").open)$("st").showModal()}
+$("sq").onclick=()=>$("st").close();$("st").onclick=e=>{if(e.target==$("st"))$("st").close()};
+function doingBox(d,t){$("dt").replaceChildren(...d.doing.map(x=>el("p",x)));$("db").replaceChildren();const add=(x,path,body)=>{const b=el("button",x,"quiet small");b.onclick=async()=>{b.disabled=true;await act(path,body)};$("db").append(b)};if(t?.running&&t.selling=="you")add("Keep what's left","/api/sellall",{cancel:true});else if(t?.no_buying)add("Resume buying","/api/buying",{on:true})}
+// ---- the short and long versions of the Rules tab
+const keepView=v=>{try{if(v===undefined)return localStorage.getItem("allrules")=="1";localStorage.setItem("allrules",v?"1":"")}catch(e){return false}};
+function rulesView(full){$("rf").classList.toggle("simple",!full);document.querySelectorAll("#sv button").forEach(b=>b.setAttribute("aria-pressed",!b.dataset.s==full));$("sx").textContent=full?"":"The main choices. Everything else keeps the numbers it has now."}
+document.querySelectorAll("#sv button").forEach(b=>b.onclick=()=>{keepView(!b.dataset.s);rulesView(!b.dataset.s)});rulesView(keepView()===true);
 $("nameform").onsubmit=async e=>{e.preventDefault();$("rn").blur();await act("/api/rename",{name:$("rn").value})};
 $("end").onclick=async()=>{const t=mine();if(t&&confirm('End "'+t.name+'"? It leaves Overview, but you can run it again later with its keys.')&&!keepEdits()){edited(false);await act("/api/end",{})}};
 $("icon").onclick=async()=>{if(await act("/api/icon",{}))$("im").textContent="Done. Finder is showing __NAME__. Drag it to your Dock."};
@@ -2341,7 +2473,7 @@ $("nb").onclick=async()=>{if(keepEdits())return;updating=true;$("ne").hidden=tru
 $("quit").onclick=async()=>{if(confirm("Stop all tests and quit?\n\nThey keep what they bought, but the bot can't buy or sell until you open the app again. Hard stops already set at Alpaca stay in place. To leave them running, just close the window instead.")&&await act("/api/quit",{})){$("quit").disabled=true;$("quit").textContent="Quitting"}};
 $("rf").oninput=()=>{edited(true);$("rm").textContent="";warn()};$("ru").onclick=()=>{fill();warn()};
 $("rf").onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData($("rf")));for(const i of $("rf").querySelectorAll("input[type=checkbox]"))b[i.name]=i.checked;
- try{await call("/api/rules",b);dirty=false;await load();$("rm").textContent=running?"Saved. The bot will use these at its next check.":"Saved."}catch(x){$("rm").textContent=x.message}};
+ try{await call("/api/rules",b);dirty=false;await load();$("rm").textContent=running?"Saved. The bot will use these at its next check.":"Saved."}catch(x){$("rm").textContent=x.message;if(/"(Dollars per buy|Most in one)/.test(x.message)&&$("rf").classList.contains("simple"))rulesView(true)}};
 let hdirty=false;$("hl").oninput=()=>hdirty=true;
 $("hf").onsubmit=async e=>{e.preventDefault();$("hl").blur();if(await act("/api/alert",{link:$("hl").value})){hdirty=false;pulse()}};
 $("hbtn").onclick=async()=>{if(confirm("Replace this test's rules with buy and hold SPY?")){edited(false);await act("/api/hold",{})}};
@@ -2369,20 +2501,21 @@ function showTests(){sideBySide();const key=JSON.stringify([tests.map(t=>[t.id,t
   return[{t:t.name,note:t.ended?(t.from==t.ended?day(t.ended):day(t.from)+" to "+day(t.ended)):"Since "+day(t.from)},t.ended?"Ended":t.running?"Running":"Stopped",{t:t.end==null?"Not known":usd(t.end),note:t.start==null?"":"From "+usd(t.start)},result(t.start,t.end),t.spy==null?"":{t:pct(t.spy)},t.count,act2]});
  table($("tt"),["Test","Status","Value","Result","SPY","Trades",""],rows,"No tests yet.");
  const t=tests.find(x=>x.id==picked);$("td").hidden=!t;if(t){$("tn").textContent=t.name;$("tr2").textContent=detail?ruleText(detail.rules):"Loading.";$("tx").replaceChildren();if(detail)tradeTable($("tx"),detail.trades,"No trades in this test.",true)}}
-function buttons(){const b=$("toggle"),t=mine();running=!!t?.running;const stopping=!!t?.stopping;b.textContent=stopping?"Stopping":running?"Stop bot":"Start bot";b.className=(running?"stop":"")+(b.classList.contains("gone")?" gone":"");b.disabled=stopping}
+function buttons(){const b=$("toggle"),t=mine();running=!!t?.running;const stopping=!!t?.stopping;b.textContent=stopping?"Stopping":running?"Stop or pause":"Start bot";b.className=(running?"stop":"")+(b.classList.contains("gone")?" gone":"");b.disabled=stopping}
 function light(c,t,s){if(c=="warn"&&$("light").className!="warn")$("act").open=true;$("light").className=c;$("lt").textContent=t;$("ls").textContent=s;document.title=t+" - __NAME__"}
 function ago(s){s=Math.round(s);return s<5?"just now":s<60?s+" seconds ago":s<3600?Math.floor(s/60)+" min ago":s<172800?Math.floor(s/3600)+" hr "+Math.floor(s%3600/60)+" min ago":Math.floor(s/86400)+" days ago"}
 function shine(){if(!beat||!tests||updating)return;if(all){const L=live(),n=L.filter(t=>t.running).length,w=L.filter(t=>t.running&&!t.ok).length;
   light(w?"warn":n?"on":"off",n==L.length?"All "+n+" running":n?n+" of "+L.length+" running":"All stopped",w?w+(w==1?" test isn't":" tests aren't")+" getting through. Open it to see why.":beat.awake?"Keeping this computer awake.":"");return}const t=mine();if(!t){light("off","No test running","Create a test to start.");return}
  const age=t.age==null?null:t.age+(Date.now()-beat.at)/1000,l=age==null?"No checks yet.":"Last check "+ago(age)+".";
- if(!t.running)light("off","Stopped",t.connecting?"Connecting to Alpaca.":t.stopped=="loss"?"It reached its total loss limit, so it sold everything.":l);
- else if(t.ok&&t.paused)light("warn","Paused until tomorrow","It hit its daily loss limit, so it sold everything.");else if(t.ok)light("on","Running",l+(beat.awake?" Keeping this computer awake.":""));else light("warn","Not getting through",l+" See Activity on the Overview tab for the reason.")}
+ if(!t.running)light("off","Stopped",t.connecting?"Connecting to Alpaca.":t.stopped=="loss"?"It reached its total loss limit, so it sold everything.":t.stopped=="sold"?"You sold everything in this test.":l);
+ else if(t.ok&&t.selling)light("warn","Selling everything","Then it stops. "+l);
+ else if(t.ok&&t.paused)light("warn","Paused until tomorrow","It hit its daily loss limit, so it sold everything.");else if(t.ok)light("on",t.no_buying?"Running, buying paused":"Running",l+(beat.awake?" Keeping this computer awake.":""));else light("warn","Not getting through",l+" See Activity on the Overview tab for the reason.")}
 async function pulse(){try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;$("hs2").textContent=!d.alert.link?"Off.":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;
  if(!mine()||mine().ended){const L=live(),m=L.find(t=>t.id==memo())||L[0];const was=sel;sel=m?m.id:null;connected=null;if(sel&&was!==sel)load()}
  buttons();pills();own();showTests();show();shine();cards();if(fresh&&all)load()}catch(e){if(e instanceof TypeError&&updating&&Date.now()-(updating===true?updating=Date.now():updating)<60000){light("warn","Updating","This page will refresh by itself.")}else if(e instanceof TypeError){beat=null;light("off","App is closed","Your tests are not running. Open it again.")}else if(/out of date/.test(e.message))location.reload();else say(e.message)}}
 // ---- value over time
 let vat=0,vid=null;
-async function valueGraph(id){if(vid==id&&Date.now()-vat<60000)return;if(vid!=id){$("vg").replaceChildren();$("vk").hidden=true}vid=id;vat=Date.now();try{const d=await call("/api/value",null,id);if(id==sel&&!all)drawValue(d)}catch(e){vat=0}}
+async function valueGraph(id){if($("vg").parentNode.offsetParent===null)return;if(vid==id&&Date.now()-vat<60000)return;if(vid!=id){$("vg").replaceChildren();$("vk").hidden=true}vid=id;vat=Date.now();try{const d=await call("/api/value",null,id);if(id==sel&&!all){if($("vg").clientWidth)drawValue(d);else vat=0}}catch(e){vat=0}}
 function drawValue(d){const A=d.value,S=d.spy,box=$("vg");box.replaceChildren();$("vk").hidden=true;if(A.length<2||A.at(-1)[0]-A[0][0]<6e5){box.append(el("div","A graph of this test's value will build up here as it runs.","soft"));return}
  const W=Math.max(320,box.clientWidth),H=210,L=4,R=76,Tp=10,B=24,ns="http://www.w3.org/2000/svg",mk=(t,a,x)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;return e};
  const t0=A[0][0],t1=A.at(-1)[0],V=[...A,...S].map(p=>p[1]);let lo=Math.min(...V),hi=Math.max(...V);const pad=Math.max((hi-lo)*.08,hi*.0005);lo-=pad;hi+=pad;
@@ -2424,7 +2557,7 @@ function draw(){const d=gd,P=d.points.map(([t,v])=>[d.daily?+new Date(t.slice(0,
  g.setAttribute("tabindex","0");g.onpointermove=g.onpointerdown=e=>{const b=g.getBoundingClientRect();point(Math.round(((e.clientX-b.left)*W/b.width-L)/(W-L-R)*(n-1)))};g.onpointerleave=g.onblur=off;g.onkeydown=e=>{const m={ArrowLeft:-1,ArrowRight:1}[e.key];if(m){e.preventDefault();point(hover+m)}};
  $("gc").replaceChildren(g,tip);const b=at.some(t=>t.side=="buy"),z=at.some(t=>t.side=="sell");
  $("gk").textContent=(b||z?(b?"Up triangle: the bot bought. ":"")+(z?"Down triangle: the bot sold. ":""):"")+(gs.includes("/")?"":"Stock prices come from one exchange (IEX), so they can differ slightly from other sites.")}
-let rz;addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(()=>{if($("gd").open&&gd)draw()},150)});
+let rz;addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(()=>{if($("gd").open&&gd)draw();if(sel&&!all){vat=0;valueGraph(sel)}},150)});
 pulse();setInterval(pulse,5000);setInterval(shine,1000);setInterval(()=>{if(connected!==null||failed||sel)load()},10000);
 </script></body></html>"""
 
@@ -2565,6 +2698,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("enter this test's keys first")
                 elif path == "/api/revert":
                     revert(test)
+                elif path == "/api/buying":
+                    test.pause_buying(d["on"] is not True)
+                elif path == "/api/sellall":
+                    test.sell_everything(d.get("cancel") is True)
                 elif path == "/api/hold":
                     make_hold_spy(test)
                 elif path == "/api/buy":

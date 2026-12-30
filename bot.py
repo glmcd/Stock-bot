@@ -23,7 +23,7 @@ from pathlib import Path
 PAPER_URL = "https://paper-api.alpaca.markets"
 DATA_URL = "https://data.alpaca.markets"   # prices only, nothing can be bought here
 
-VERSION = "38"      # has to match app.py, so the app never updates only one of the two files
+VERSION = "39"      # has to match app.py, so the app never updates only one of the two files
 HERE = Path(__file__).resolve().parent
 
 DEFAULT_RULES = {
@@ -86,7 +86,11 @@ class Files:
         self.late = self.folder / "late_orders.json"        # orders that hadn't finished when last seen
         self.fills = self.folder / "fills.json"             # Alpaca's own record of trades, for taxes
         self.hand_lock = threading.Lock()
-        self.on_loss_limit = None                           # called when the test shuts itself down
+        self.on_sold_out = None                             # called when the test sold everything and stopped
+        self.no_buying = self.folder / "buying_paused.txt"  # there while the person has paused buying
+        self.sell_all = self.folder / "sell_everything.txt" # a request from the page: "sell" or "cancel"
+        self.wake = threading.Event()                       # set to make the bot look right away
+        self.scan_at = None                                 # when the next scan is due, for the page
         self.history = self.folder / "history.csv"      # account value over time
 
     def log(self, message):
@@ -567,6 +571,7 @@ class Bot:
         self.sold_on = {}          # symbol -> day; no re-buying on the day of a sale
         self.invested = 0.0        # total put into everything held
         self.cash = 0.0            # never spend more than this, so the bot never borrows
+        self.paused = files.no_buying.exists()
         self.loss_day = None       # day the daily loss limit was hit
         self.notes = set()         # so the same message isn't logged every minute
 
@@ -590,13 +595,15 @@ class Bot:
             self.note(day, "Alpaca's account details look wrong or trading is blocked. Doing nothing until that clears.")
             return
         self.traded = False
+        self.read_request()
         if self.state["stops"]:
             self.check_stops(day)
         if self.state["closing"] or self.past_loss_limit():
-            if self.close_everything(positions, day, market_open, "total loss limit"):
+            asked = self.state["closing"] == "you"
+            if self.close_everything(positions, day, market_open, "you sold everything" if asked else "total loss limit"):
                 self.state["closing"] = False
                 self.save_picks()
-                self.finished = True
+                self.finished = "sold" if asked else "loss"
             return
 
         change = float(account["equity"]) - float(account["last_equity"])
@@ -614,6 +621,9 @@ class Bot:
             self.close_everything(positions, day, market_open, "daily loss limit")
             return
 
+        was, self.paused = self.paused, self.files.no_buying.exists()
+        if was and not self.paused:
+            self.next_scan = 0.0        # buying was just resumed, so look right away
         with self.files.hand_lock:
             for side, symbol in self.files.hand_trades():
                 if side == "sell":          # leave it alone for a while, like the bot's own sales
@@ -656,8 +666,27 @@ class Bot:
                     self.next_scan = time.monotonic() + 600
                     self.files.log(f"Could not finish the {'coin' if coins else 'stock'} scan, "
                         f"trying again in 10 minutes: {e}")
+        self.files.scan_at = time.time() + self.next_scan - time.monotonic() if self.next_scan else None
         if self.cfg["broker_stops"] or self.state["stops"]:
             self.place_stops(self.api.positions() if self.traded else positions, day, market_open)
+
+    def read_request(self):
+        """The person asked on the page to sell everything, or changed their mind."""
+        try:
+            asked = self.files.sell_all.read_text(encoding="utf-8").strip()
+        except OSError:
+            return
+        if asked == "sell" and not self.state["closing"]:
+            self.state["closing"] = "you"   # remembered, so it carries on when the market opens
+            self.files.log("You chose to sell everything and stop.")
+        elif asked == "cancel" and self.state["closing"] == "you":
+            self.state["closing"] = False
+            self.files.log("Selling everything was cancelled. It keeps what is left.")
+        self.save_picks()
+        self.files.sell_all.unlink(missing_ok=True)
+
+    def may_buy(self, day):
+        return self.loss_day != day and not self.paused
 
     def watched(self):
         """Everything this test looks after: the person's list and the bot's picks."""
@@ -836,7 +865,7 @@ class Bot:
             + (", ".join(f"{s} {scores[s]:+.0f}%" for s in ranked[:3]) or "none"))
         free = limit - len(mine)
         for symbol in ranked:
-            if free <= 0 or self.loss_day == day:
+            if free <= 0 or not self.may_buy(day):
                 break
             if (symbol in self.state["wait"] or plain(symbol) in positions
                     or symbol in self.state["picks"]):
@@ -856,7 +885,7 @@ class Bot:
         self.files.log(f"Scanned {len(found)} stocks, {fit}{len(ranked)} are dips. Top: "
             + (", ".join(f"{s} {drops[s]:+.1f}%" for s in ranked[:3]) or "none"))
         for symbol in ranked:
-            if free <= 0 or self.loss_day == day:
+            if free <= 0 or not self.may_buy(day):
                 break
             if (symbol in self.state["wait"] or plain(symbol) in positions
                     or symbol in self.state["picks"] or self.too_much_alike(symbol, prices, day)):
@@ -993,7 +1022,7 @@ class Bot:
 
         if (self.cfg["auto_pick"] and not self.cfg["also_mine"]) or symbol not in self.cfg["symbols"]:
             return  # sell rules still apply, but no weekly buys
-        if self.loss_day == day or self.sold_on.get(symbol) == day:
+        if not self.may_buy(day) or self.sold_on.get(symbol) == day:
             return
 
         # The order ID contains the week, so a restart can't buy twice in one week.
@@ -1123,6 +1152,7 @@ def trade_until_stopped(api, files, stop_event):
             files.log(f"GAP: nothing ran from {clock_text(last_loop)} to {clock_text(time.time())}. "
                 "The computer was probably asleep.")
         last_loop = time.time()
+        files.wake.clear()
         try:
             bot.cfg = files.load_config()
             clock = api.clock()
@@ -1135,10 +1165,11 @@ def trade_until_stopped(api, files, stop_event):
             files.record_value(bot.equity)
             save_recap(api, files, clock)
             if bot.finished:
-                files.log("Everything is sold. This test has stopped. To run it again, raise the total loss "
+                files.log("Everything is sold, and this test has stopped." if bot.finished == "sold" else
+                          "Everything is sold. This test has stopped. To run it again, raise the total loss "
                           "limit in Rules first.")
-                if files.on_loss_limit:
-                    files.on_loss_limit()
+                if files.on_sold_out:
+                    files.on_sold_out(bot.finished)
                 return
         except SystemExit as e:
             bot.note(f"{datetime.now():%Y-%m-%d}", f"Paused until this is fixed: {e}")
@@ -1152,7 +1183,9 @@ def trade_until_stopped(api, files, stop_event):
         except Exception as e:
             files.log(f"Unexpected problem, bot stopped: {e!r}")
             return
-        stop_event.wait(bot.cfg["check_every_seconds"])
+        until = time.monotonic() + bot.cfg["check_every_seconds"]
+        while time.monotonic() < until and not files.wake.is_set() and not stop_event.wait(0.5):
+            pass
     files.log("Bot stopped. It still holds what it bought.")
 
 

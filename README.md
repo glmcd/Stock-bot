@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 38
+# Greg's Stock test bot, version 39
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -46,7 +46,13 @@ Every test has its own paper account, rules, holdings, and results, and they all
 - **Compare:** the **Tests** tab lists them all. Compare percent, not dollars, if the starting amounts differ.
 - **End:** on the **Tests** tab. It leaves Overview, but the results stay in the list. Click **Run again** there to bring it back. It needs paper keys for the same Alpaca account.
 
-**Stop bot** affects only the test you are looking at.
+**Stop or pause** affects only one test, and gives you three choices:
+
+- **Pause buying:** the bot still watches what it holds and sells by your rules. It just doesn't buy. You can still buy something yourself.
+- **Stop everything:** it keeps what it holds, but nothing is bought, sold, or watched until you start it again. Hard stops already at Alpaca stay in place.
+- **Sell all and stop:** coins sell right away, and stocks sell once the market is open, so keep the app running until then. While it waits, **Keep what's left** cancels the rest.
+
+**What it's doing:** the box at the top of Overview says how much the bot has picked, when it looks next, and why it isn't buying if something is holding it back.
 
 **Is it running?** Look at the status at the top. Green means it is running, and it shows the time since the last check. Orange means it can't get through, usually an internet problem. Red means it is stopped or the app is closed. If the computer was asleep, Activity shows a line starting with GAP.
 
@@ -129,7 +135,7 @@ Paper trading is fake money, so you owe nothing. The **Taxes** tab estimates wha
 
 ## Rules
 
-These are placeholders, not recommendations. Change the numbers on the **Rules** tab and click **Save rules**. They apply only to the test you are looking at. The bot uses them at its next check. Each test keeps them in its own `config.json`, inside the `tests` folder:
+These are placeholders, not recommendations. Change them on the **Rules** tab and click **Save rules**. **Simple** shows the main choices, and **All settings** shows everything. They apply only to the test you are looking at. The bot uses them at its next check. Each test keeps them in its own `config.json`, inside the `tests` folder:
 
 | Setting | Meaning |
 |---|---|
