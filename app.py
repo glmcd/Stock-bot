@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "37"
+VERSION = "38"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -1892,7 +1892,7 @@ PAGE = r"""<!DOCTYPE html>
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 html{scrollbar-gutter:stable}.wrap{max-width:1100px;margin:auto;padding:0 20px}
 .top{background:var(--wash)}
-header{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:18px 0 14px}
+header{position:relative;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:18px 0 14px}
 h1{font-size:16px;font-weight:600;margin:0;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px}h1 .tr{display:flex;align-items:center;gap:14px}h1 .tr{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}h1 .tr button{font-weight:600}h1 span{font-weight:400;color:var(--soft);white-space:nowrap}h1 div:first-child span{font-size:14px;margin-left:6px}
 h2{font-size:18px;font-weight:600;margin:0 0 4px}h3{font-size:16px;font-weight:600;margin:0 0 8px}
 #light{flex:1 1 200px;min-width:0}#ls{min-height:21px}header>#toggle{min-width:112px}#toggle.gone{visibility:hidden}#lt{font-size:24px;font-weight:600;display:flex;align-items:center;gap:10px;line-height:1.3}
@@ -1966,14 +1966,24 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #hm{width:40px;height:40px;padding:0;flex:none;border-color:transparent;color:var(--ink);display:grid;place-items:center}#hm:hover{background:var(--bg)}
 #hm i,#hm i::before,#hm i::after{display:block;width:20px;height:2px;border-radius:1px;background:currentColor}#hm i{position:relative}#hm i::before,#hm i::after{content:"";position:absolute;left:0;top:-6px}#hm i::after{top:6px}
 #hm[aria-expanded=true] i{background:transparent}#hm[aria-expanded=true] i::before{top:0;transform:rotate(45deg)}#hm[aria-expanded=true] i::after{top:0;transform:rotate(-45deg)}
+#sp{position:absolute;z-index:7;right:0;width:min(360px,100%);max-height:calc(100vh - 90px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:4px 18px;font-size:15px}
+#sp section{padding:14px 0;border-top:1px solid var(--line)}#sp #se+section{border-top:0}#sp h2,#sp summary{font-size:15px;font-weight:600;margin:0}#sp label.tick{margin:0}#sp .tick .sub{display:block}#sp p,#sp ol{margin:8px 0;font-size:14px}#sp ol{padding-left:20px}#sp #se{margin:14px 0 0}#lk{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:8px}#hf{display:grid;gap:10px;justify-items:start}#hf label{width:100%}#hs2,#im{margin-top:6px}
 #nf section{display:grid;gap:16px}#nf h3{margin:0;outline:0}#nf .tick b{font-weight:600}#nf .tick .sub{display:block}#we{color:var(--down);margin:0}
 .rv{border-top:1px solid var(--line);padding-top:10px}.rv .gh{padding:0 0 4px}.rv dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;margin:0;font-size:14px}.rv dt{color:var(--soft)}.rv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #td{background:var(--wash);border-radius:8px;padding:18px;margin-top:14px}
 @media(max-width:640px){.value{font-size:42px}.hold{grid-template-columns:minmax(0,1fr) auto}.hold .mid{grid-column:1/-1;grid-row:2}.grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}#log div{grid-template-columns:1fr;gap:0}}
 </style></head><body>
-<div class="top"><div class="wrap"><header><h1><div>__NAME__ <span>Version __VERSION__</span></div><div class="tr"><span>Fake money</span><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="quit" class="stop small">Quit</button><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-label="Settings" title="Settings"><i></i></button></div></h1>
+<div class="top"><div class="wrap"><header><h1><div>__NAME__ <span>Version __VERSION__</span></div><div class="tr"><span>Fake money</span><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="quit" class="stop small">Quit</button><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-haspopup="dialog" aria-label="Settings" title="Settings"><i></i></button></div></h1>
 <div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="quiet">New test</button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
-<div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><button id="toggle" hidden></button></header>
+<div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><button id="toggle" hidden></button>
+<div id="sp" role="dialog" aria-label="Settings" hidden><p id="se" class="down" role="alert" hidden></p>
+<section><h2 id="ah">Appearance</h2><div id="lk" role="radiogroup" aria-labelledby="ah"><label class="tick"><input type="radio" name="look" value="light"> Light</label><label class="tick"><input type="radio" name="look" value="dark"> Dark</label><label class="tick"><input type="radio" name="look" value="device" title="Follows this computer's own setting"> Same as computer</label></div></section>
+<section><label class="tick"><input id="auto" type="checkbox"><span>Open when I sign in to this computer<span class="sub">Tests that were running start again. Tests you stopped stay stopped.</span></span></label></section>
+<section><details><summary>Email me if the bot stops</summary><p class="soft">A free outside service, Healthchecks.io, waits for a signal from this app every 5 minutes. If the signals stop, because the computer slept, lost internet, or the app closed, it emails you. The signal holds no account details.</p>
+<ol class="soft"><li>Sign up at healthchecks.io and create a check.</li><li>Set its Period to 5 minutes and its Grace Time to 10 minutes.</li><li>Copy its ping link and paste it here.</li></ol>
+<form id="hf"><label>Ping link<input id="hl" placeholder="https://hc-ping.com/" autocomplete="off" spellcheck="false"></label><button class="quiet small">Save</button></form></details><div id="hs2" class="sub" role="status"></div></section>
+<section id="iconbox"><button id="icon" class="quiet small">Make an app icon</button><div id="im" class="sub" role="status">For your Dock, so you don't need Terminal.</div></section>
+<section class="sub">Version __VERSION____SHARED__</section></div></header>
 <nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="recap">Recap</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button data-tab="tests">Tests</button></nav></div></div>
 <main class="wrap"><p id="msg" role="alert" hidden></p>
 <section id="new" class="block" hidden><h2 id="nh">New test</h2><div id="nr" class="soft">Use paper keys for the same Alpaca account this test used before. If you no longer have them, select that account in the Alpaca dashboard and generate new ones. The test keeps its results, rules, and holdings, and starts right away.</div><div id="ni" class="soft">Each test needs its own Alpaca paper account. In the Alpaca dashboard, click the account number, choose "Open New Paper Account", then generate keys for it.</div>
@@ -2042,14 +2052,7 @@ __W2__</section>
 <section class="block" id="mine"><h2 id="mh"></h2><form id="nameform" class="row" style="grid-template-columns:minmax(0,340px) auto;justify-content:start"><label>Name<input id="rn" maxlength="40" required></label><button class="quiet">Rename</button></form>
 <h3 style="margin-top:26px">End this test</h3><p class="soft">Stops it, removes its keys from this computer, and takes it off Overview. The results stay in the list, nothing is sold, and you can run it again later with its keys.</p><button id="end" class="stop">End test</button></section></div>
 
-<div data-panel="settings" id="sp" hidden><p class="soft" style="margin:0 0 24px">These settings are for the whole app, not one test.</p>
-<section class="block"><h2 id="ah">Appearance</h2><div id="lk" role="radiogroup" aria-labelledby="ah" style="display:flex;gap:8px 24px;flex-wrap:wrap"><label class="tick"><input type="radio" name="look" value="light"> Light</label><label class="tick"><input type="radio" name="look" value="dark"> Dark</label><label class="tick"><input type="radio" name="look" value="device"> Device</label></div><div class="soft">Device follows this computer's own light or dark setting.</div></section>
-<section class="block"><h2>Starting up</h2><label class="tick"><input id="auto" type="checkbox"> Start automatically when I sign in to this computer</label><div class="soft">Tests that were running start again by themselves. Tests you stopped stay stopped.</div></section>
-<section class="block"><h2>Alert me if the bot stops</h2><p class="soft">A free outside service, Healthchecks.io, waits for a signal from this app every 5 minutes. If the signals stop, because the Mac slept, lost internet, or the app closed, it emails you. The signal holds no account details.</p>
-<ol class="soft" style="padding-left:20px"><li>Sign up at healthchecks.io and create a check.</li><li>Set its Period to 5 minutes and its Grace Time to 10 minutes.</li><li>Copy its ping link and paste it here.</li></ol>
-<form id="hf" class="row" style="grid-template-columns:minmax(0,440px) auto;justify-content:start"><label>Ping link<input id="hl" placeholder="https://hc-ping.com/" autocomplete="off" spellcheck="false"></label><button class="quiet">Save</button></form><div id="hs2" class="soft" role="status" style="margin-top:8px"></div></section>
-<section class="block" id="iconbox"><h2>App icon</h2><p class="soft">Makes an icon you can drag to your Dock, so you don't need Terminal.</p><button id="icon" class="quiet">Make an app icon</button> <span id="im" class="soft" role="status"></span></section>
-<div class="soft">Version __VERSION____SHARED__</div></div></main>
+</main>
 <dialog id="bd" aria-labelledby="bt"><h2 id="bt"></h2><p id="bi" class="soft"></p><form id="bf" class="narrow"><label id="bw">For which test?<select id="bx"></select></label><div id="bk" class="row2"><label>Type<select id="by"><option value="stock">Stock or fund</option><option value="coin">Coin</option></select></label><label>Symbol<input id="bs" placeholder="AAPL" autocomplete="off" spellcheck="false"></label></div><label>Dollars to buy<input id="ba" type="number" min="1" max="100000" step="any" required></label><p id="be" role="alert" class="down" style="margin:0" hidden></p><div class="btns"><button id="bg">Buy</button><button type="button" id="bc" class="quiet">Cancel</button></div></form></dialog>
 <dialog id="gd" aria-labelledby="gt"><div class="dtop"><div><h2 id="gt"></h2><div id="gn" class="soft"></div></div><button id="gx" class="quiet small">Close</button></div>
 <div id="gr" role="group" aria-label="Time range"><button data-r="day">Day</button><button data-r="week">Week</button><button data-r="month">Month</button><button data-r="year">Year</button></div>
@@ -2067,10 +2070,10 @@ const day=s=>s?new Date(s+"T12:00").toLocaleDateString([],{month:"short",day:"nu
 const when=s=>{const d=new Date(s.replace(" ","T"));return isNaN(d)?s:d.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})};
 async function call(path,body,id=sel){const r=await fetch(path+(path.includes("?")?"&":"?")+"t="+encodeURIComponent(id||""),{method:body?"POST":"GET",headers:{"X-Token":T,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
  const d=await r.json();if(!r.ok)throw Error(d.error);return d}
-function say(t){$("msg").textContent=t||"";$("msg").hidden=!t}
-function show(){if(!tests)return;const any=live().length,set=tab=="settings",make=(creating||!any)&&!set,own=tab!="tests"&&tab!="settings"&&tab!="recap"&&tab!="market"&&tab!="taxes";$("tax").hidden=make||tab!="taxes";$("mk").hidden=make||tab!="market";$("rc").hidden=make||tab!="recap";const grid=all&&!make&&tab=="overview";
+function say(t){const o=!$("sp").hidden,m=$(o?"se":"msg");if(!o||!t)$("se").hidden=$("msg").hidden=true;m.textContent=t||"";m.hidden=!t}
+function show(){if(!tests)return;const any=live().length,make=creating||!any,own=tab!="tests"&&tab!="recap"&&tab!="market"&&tab!="taxes";$("tax").hidden=make||tab!="taxes";$("mk").hidden=make||tab!="market";$("rc").hidden=make||tab!="recap";const grid=all&&!make&&tab=="overview";
  $("all").hidden=!grid;$("pick").hidden=!(all&&!make&&(tab=="rules"||tab=="insights"));if(!$("pick").hidden)$("pl").replaceChildren(...live().map(t=>{const b=el("button",t.name,"quiet");b.onclick=()=>choose(t.id);return b}));
- if(make&&($("new").hidden||wfor!==again))wizOpen();$("new").hidden=!make;if(make)wizPaint();$("nc").hidden=!any&&!again;$("tabs").hidden=!any;$("hm").setAttribute("aria-expanded",set);$("hm").title=set?"Close settings":"Settings";$("hm").setAttribute("aria-label",$("hm").title);$("toggle").hidden=!any;$("toggle").classList.toggle("gone",make||all||!connected);$("mine").hidden=!sel||all;
+ if(make&&($("new").hidden||wfor!==again))wizOpen();$("new").hidden=!make;if(make)wizPaint();$("nc").hidden=!any&&!again;$("tabs").hidden=!any;$("toggle").hidden=!any;$("toggle").classList.toggle("gone",make||all||!connected);$("mine").hidden=!sel||all;
  $("login").hidden=make||all||!own||connected!==false||connecting;$("wait").hidden=make||all||!own||!(connecting&&connected===false);
  document.querySelectorAll("[data-panel]").forEach(p=>{const n=p.dataset.panel;p.hidden=make?!(n=="tests"&&!any&&tests.length):n!=tab||(own&&(all||!connected))});
  document.querySelectorAll("[data-tab]").forEach(b=>b.dataset.tab==tab&&!make?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"))}
@@ -2144,9 +2147,11 @@ $("nf").onsubmit=async e=>{e.preventDefault();if(wbusy)return;for(const i of wse
   else{if(ws==0)wbal=(await call("/api/check",keys)).equity;if(ws==2&&wizList())WF.symbols.value=(await call("/api/check",{...keys,symbols:WF.symbols.value})).symbols.join(", ");
    wbusy=false;const S=wsteps();wizGo(S[S.indexOf(ws)+1])}
  }catch(x){wizErr(x.message)}wbusy=false;if(!$("new").hidden)wizPaint()};
-let lastTab="overview";
-function leaveSettings(){if(tab=="settings")tab=lastTab}
-$("hm").onclick=()=>{openMenu(false);if(tab=="settings")leaveSettings();else{lastTab=tab;tab="settings";if(creating){creating=false;again=null;pills()}}say();show();scrollTo(0,0)};
+function openSettings(x,focus){$("sp").hidden=!x;$("se").hidden=true;$("hm").setAttribute("aria-expanded",x);$("hm").title=x?"Close settings":"Settings";$("hm").setAttribute("aria-label",$("hm").title);if(x)$("sp").style.top=$("hm").getBoundingClientRect().bottom-$("sp").parentNode.getBoundingClientRect().top+8+"px";else if(focus)$("hm").focus()}
+$("hm").onclick=()=>{openMenu(false);openUpdate(false);openSettings($("sp").hidden)};
+document.addEventListener("pointerdown",e=>{if(!$("sp").hidden&&!$("sp").contains(e.target)&&!$("hm").contains(e.target))openSettings(false)});
+document.addEventListener("keydown",e=>{if(e.key=="Escape"&&!$("sp").hidden&&($("sp").contains(document.activeElement)||document.activeElement==$("hm")||document.activeElement==document.body)){e.preventDefault();openSettings(false,true)}});
+document.addEventListener("focusin",e=>{if(!$("sp").hidden&&e.target!=document.body&&!$("sp").contains(e.target)&&e.target!=$("hm"))openSettings(false)});
 function keepEdits(){return dirty&&!confirm("You have rule changes that aren't saved. Leave without saving them?")}
 let mview="busiest",mpage=0,mat=0,mseq=0,mkey="",mrows=new Map();
 const buyers=()=>live().filter(t=>t.connected&&!t.hold);
@@ -2214,8 +2219,8 @@ $("xf").onsubmit=async e=>{e.preventDefault();try{await call("/api/taxrates",{sh
 setInterval(()=>{if(tab=="taxes"&&!creating&&beat&&Date.now()-xat>60000)loadTaxes()},5000);
 function taxReset(){xyear="";$("xb").replaceChildren();if(tab=="taxes")loadTaxes()}
 function recapReset(){taxReset();rday="";$("rb").replaceChildren();if(tab=="recap")loadRecap()}
-function chooseAll(){if(keepEdits())return;leaveSettings();edited(false);all=true;creating=false;again=null;say();pills();show();shine();load();recapReset()}
-function choose(id){if(id==sel&&!creating&&!all){if(tab=="settings"){leaveSettings();show()}return}if(id!=sel&&keepEdits())return;leaveSettings();creating=all=false;again=null;if(id!=sel){sel=id;memo(id);connected=null;connecting=false;allTrades=false;edited(false);$("rm").textContent=$("em").textContent="";iat=0;for(const i of ["ig","is","it"])$(i).replaceChildren();
+function chooseAll(){if(keepEdits())return;edited(false);all=true;creating=false;again=null;say();pills();show();shine();load();recapReset()}
+function choose(id){if(id==sel&&!creating&&!all)return;if(id!=sel&&keepEdits())return;creating=all=false;again=null;if(id!=sel){sel=id;memo(id);connected=null;connecting=false;allTrades=false;edited(false);$("rm").textContent=$("em").textContent="";iat=0;for(const i of ["ig","is","it"])$(i).replaceChildren();
  document.querySelectorAll("[data-panel=overview],[data-panel=rules],[data-panel=insights]").forEach(p=>p.hidden=true)}say();buttons();pills();own();show();shine();load();recapReset()}
 function runAgain(id){if(keepEdits())return;edited(false);again=id;creating=true;say();pills();show();scrollTo(0,0);$("nk").focus()}
 function own(){const t=mine();if(t){$("hbox").hidden=t.hold||t.count>0;$("mh").textContent=t.name;if(document.activeElement!=$("rn"))$("rn").value=t.name}}
@@ -2230,7 +2235,7 @@ function pills(){const L=live();$("bar").hidden=!L.length;if(!L.length)return;co
  const top=$("pills").scrollTop;$("pills").replaceChildren(...items);$("pills").scrollTop=top;if(had)items.find(b=>b.dataset.id==had)?.focus({preventScroll:true})}
 $("sw").onclick=()=>openMenu(!menu);document.addEventListener("pointerdown",e=>{if(menu&&!$("bar").contains(e.target))openMenu(false)});
 $("bar").onkeydown=e=>{if(!menu)return;const B=[...$("pills").children],i=B.indexOf(document.activeElement),m={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:B.length-1}[e.key];if(e.key=="Escape"){e.preventDefault();openMenu(false,true)}else if(e.key=="Tab")openMenu(false);else if(m!=null){e.preventDefault();B[Math.max(0,Math.min(B.length-1,m))].focus()}};
-$("add-test").onclick=()=>{openMenu(false);if(keepEdits())return;leaveSettings();edited(false);creating=true;again=null;if(!$("new").hidden)wizOpen();say();pills();show();$("nn").focus()};
+$("add-test").onclick=()=>{openMenu(false);if(keepEdits())return;edited(false);creating=true;again=null;if(!$("new").hidden)wizOpen();say();pills();show();$("nn").focus()};
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(creating){creating=false;again=null;pills()}say();show();scrollTo(0,0);if(tab=="insights"&&!all)loadInsights();if(tab=="recap")loadRecap();if(tab=="market")loadMarket();if(tab=="taxes")loadTaxes()});
 function table(box,heads,rows,empty){box.replaceChildren();if(!rows.length){box.append(el("p",empty,"soft"));return}
  const t=el("table"),h=t.insertRow();heads.forEach(x=>h.append(el("th",x)));

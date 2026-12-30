@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 37
+# Greg's Stock test bot, version 38
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -18,7 +18,7 @@ The app opens in its own window if you have Chrome, Edge, or Brave. Otherwise it
 
 Name your first test, paste its paper keys, click **Create test**, then **Start bot**.
 
-Tick "Start automatically" in **Settings** (the menu button in the top-right corner) to have the app open when you sign in. Tests that were running start again. Tests you stopped stay stopped.
+Tick **Open when I sign in to this computer** in **Settings** (the menu button in the top-right corner) to have the app start by itself. Tests that were running start again. Tests you stopped stay stopped.
 
 While a test runs, the app keeps the computer from sleeping by itself. The screen can turn off and lock. A laptop still sleeps if you close the lid with no monitor connected, choose Sleep, or run out of battery, so keep it plugged in.
 
@@ -56,7 +56,7 @@ Every test has its own paper account, rules, holdings, and results, and they all
 
 **Fair comparisons:** start tests with the same amount and change one rule at a time. **Rules side by side** on the **Tests** tab shows what differs.
 
-**Alerts:** in **Settings** (the menu button in the top-right corner) you can connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
+**Alerts:** in **Settings**, open **Email me if the bot stops** to connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
 
 **Sell something yourself:** click **Sell** next to it under **Holding now**. It sells all of that holding. When the bot picks, it leaves that symbol alone for the number of days in **Days before buying something again** on the **Rules** tab, which starts at 7. Stocks can only be sold while the market is open. The SPY buy-and-hold test has no Sell button.
 
