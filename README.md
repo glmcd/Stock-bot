@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 36
+# Greg's Stock test bot, version 37
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -24,7 +24,17 @@ While a test runs, the app keeps the computer from sleeping by itself. The scree
 
 ## Updating
 
-Save the new `app-v` and `bot-v` files into this folder. The app notices them and shows **Update ready** at the top. Click it, then **Update now**. It also updates by itself the next time it opens. There is nothing to copy or rename.
+New versions are on this project's GitHub page. The app checks it when it opens and every hour after that. When there is a newer version, **Update ready** shows at the top, with a note about what changed. Click it, then **Update now**. Nothing is installed until you click, your tests carry on by themselves, and your keys, results, and rules stay where they are. To look right away, click **Update**, then **Check GitHub now**.
+
+You can also save a new version's `app-v` and `bot-v` files into this folder.
+
+An update has to contain matching `app.py` and `bot.py` files that are still locked to Alpaca's fake-money server, or the app won't install it.
+
+## Working on the app together
+
+- Change the number in `VERSION` at the top of **both** `app.py` and `bot.py`, one higher than before. Without that, nobody is offered the update.
+- Suggest changes with a pull request. They reach everyone's app once they are merged into `main`.
+- Never upload your own folder. Your Alpaca keys are inside `tests`.
 
 ## Several tests at once
 

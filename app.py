@@ -7,6 +7,7 @@ The app opens in its own window. Closing that window does not stop the bot; Quit
 """
 import csv
 import hashlib
+import http.client
 import json
 import os
 import plistlib
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 import zipfile
@@ -30,8 +32,9 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "36"
+VERSION = "37"
 NAME = "Greg's Stock test bot"
+UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
 TOKEN = secrets.token_urlsafe(24)   # only the page this app serves can control it
 TESTS_FOLDER = bot.HERE / "tests"
@@ -89,8 +92,70 @@ def newer_version():
             files = found.setdefault(int(match[2]), {})
             if match[1] not in files or path.stat().st_mtime > files[match[1]].stat().st_mtime:
                 files[match[1]] = path
-    ready = [n for n, files in found.items() if len(files) == 2]
-    return (max(ready), found[max(ready)]["app"], found[max(ready)]["bot"]) if ready else None
+    ready = [(n, files["app"], files["bot"]) for n, files in found.items() if len(files) == 2]
+    if online["newer"]:
+        ready.append(online["newer"])
+    return max(ready, key=lambda r: r[0], default=None)
+
+
+# ----- newer versions on GitHub. It only looks; nothing is installed until someone clicks Update.
+
+LOOK_EVERY = 3600
+GITHUB_API, GITHUB_FILES = "https://api.github.com", "https://raw.githubusercontent.com"
+online = {"newer": None, "about": "", "commit": None, "checked": None, "error": None, "tried": 0.0}
+online_lock = threading.Lock()
+
+
+def download(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "stock-test-bot"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        data, size = response.read(5_000_001), response.headers.get("Content-Length")
+    if len(data) > 5_000_000:
+        raise ValueError("the file is too big")
+    if size and len(data) != int(size):
+        raise ValueError("the download was cut short")
+    return data
+
+
+def number_in(data):
+    match = re.search(rb'^VERSION = "(\d+)"', data, re.M)
+    return int(match[1]) if match else 0
+
+
+def look_online():
+    """Ask GitHub for the newest upload, and keep it ready if it is a newer, complete version."""
+    with online_lock:
+        online["tried"] = time.time()
+        try:
+            latest = json.loads(download(f"{GITHUB_API}/repos/{UPDATES}/commits/main"))
+            if latest["sha"] != online["commit"]:
+                if not re.fullmatch(r"[0-9a-f]{40,64}", latest["sha"]):
+                    raise ValueError("an unexpected answer")
+                # Both files come from the same upload, so they can't be from two different versions.
+                app_file, bot_file = (download(f"{GITHUB_FILES}/{UPDATES}/{latest['sha']}/{name}")
+                                      for name in ("app.py", "bot.py"))
+                number = number_in(app_file)
+                online["newer"] = ((number, app_file, bot_file)
+                                   if number > int(VERSION) and number == number_in(bot_file) else None)
+                online["about"] = " ".join(str(latest["commit"]["message"]).split())[:160]
+                online["commit"] = latest["sha"]
+            online.update(checked=time.time(), error=None)
+        except urllib.error.HTTPError as e:
+            online["error"] = ("GitHub doesn't show that page. It may be private." if e.code == 404 else
+                               "GitHub is busy right now." if e.code in (403, 429) else f"GitHub answered with error {e.code}.")
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+            online["error"] = "Couldn't reach GitHub."
+
+
+def keep_looking():
+    while True:
+        look_online()
+        time.sleep(LOOK_EVERY)
+
+
+def look_now():
+    if time.time() - online["tried"] > 20:      # GitHub limits how often anyone can ask
+        look_online()
 
 
 PACKAGE = ("app.py", "bot.py", "files.json", "README.md")
@@ -158,23 +223,34 @@ def install(newer):
     if SHARED_BY:
         install_package(*newer)
         return
-    number, app_file, bot_file = newer
-    texts = {"bot.py": bot_file.read_text(encoding="utf-8"), "app.py": app_file.read_text(encoding="utf-8")}
-    if f'VERSION = "{number}"' not in texts["app.py"]:
-        raise ValueError(f"{app_file.name} isn't really version {number}")
-    for name, text in texts.items():
+    number, *found = newer
+    app_file, bot_file = (f if isinstance(f, bytes) else f.read_bytes() for f in found)
+    files = {"bot.py": bot_file, "app.py": app_file}
+    if number_in(app_file) != number:
+        raise ValueError(f"the app file isn't really version {number}")
+    for name, data in files.items():
         try:
-            compile(text, name, "exec")
-        except SyntaxError:
-            raise ValueError(f"the version {number} files look incomplete. Download them again") from None
-    for name, text in texts.items():
-        bot.write_file(bot.HERE / name, text)
+            compile(data, name, "exec")
+            whole = b'if __name__ == "__main__":' in data[-600:]    # both files end this way
+        except (SyntaxError, ValueError):
+            whole = False
+        if not whole:
+            raise ValueError(f"the version {number} files look incomplete. Download them again")
+    if number_in(bot_file) != number:
+        raise ValueError(f"the version {number} app and bot files don't go together")
+    if b'\nPAPER_URL = "https://paper-api.alpaca.markets"' not in bot_file.replace(b"\r\n", b"\n"):
+        raise ValueError(f"version {number} isn't locked to fake money, so it wasn't installed")
+    for name, data in files.items():        # as bytes, so they stay exactly as they were made
+        (bot.HERE / f"{name}.new").write_bytes(data)
+    for name in files:
+        os.replace(bot.HERE / f"{name}.new", bot.HERE / name)
 
 
 def keeps_features(newer):
     """False if a newer version doesn't have risk levels and Buy the dip."""
     try:
-        code = read_package(newer[1]).get("bot.py", b"") if SHARED_BY else newer[2].read_bytes()
+        code = read_package(newer[1]).get("bot.py", b"") if SHARED_BY else newer[2]
+        code = code if isinstance(code, bytes) else code.read_bytes()
         return b"STRATEGIES" in code
     except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error):
         return False
@@ -1705,6 +1781,9 @@ def overview():
     newer = newer_version()
     return {"tests": [t.summary() for t in found], "awake": bot.is_awake_helper_on(),
             "auto": auto_on(), "mac": sys.platform == "darwin", "newer": (newer or [None])[0],
+            "online": None if SHARED_BY else {
+                "checked": online["checked"], "error": online["error"],
+                "about": online["about"] if newer and newer is online["newer"] else ""},
             "loses": bool(newer) and not keeps_features(newer),
             "alert": {"link": read_json(SETTINGS).get("alert") or "", **last_ping}}
 
@@ -1879,7 +1958,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #gc{position:relative;min-height:300px}#gc svg{display:block;width:100%;height:auto;touch-action:pan-y}#gc text{font-size:12px;fill:var(--soft)}#gc text.ink{fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 #tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:6px;padding:5px 10px;font-size:13px;white-space:nowrap}
 #uw{position:relative}#ub::after{content:"";display:inline-block;width:6px;height:6px;border:solid;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg);margin-left:9px}#ub[aria-expanded=true]::after{transform:rotate(225deg)}#ub.new{background:var(--act);color:var(--on)}
-#nv{position:absolute;z-index:6;top:calc(100% + 8px);right:0;width:min(330px,calc(100vw - 40px));background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:16px;font-weight:400;font-size:16px}#nv p{margin:10px 0 0;font-size:14px}#nb{margin-top:12px}#nt{font-weight:600}
+#nv{position:absolute;z-index:6;top:calc(100% + 8px);right:0;width:min(330px,calc(100vw - 40px));background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:16px;font-weight:400;font-size:16px}#nv p{margin:10px 0 0;font-size:14px}#nv .btns{margin-top:12px}#nw div+div{margin-top:6px}#nt{font-weight:600}
 @media(max-width:560px){h1{flex-wrap:wrap;position:relative}h1 .tr{width:100%;justify-content:flex-start}h1 #hm{margin-left:auto}#uw{position:static}#nv{right:auto;left:0}}
 #msg{background:var(--wash);border-left:4px solid var(--down);padding:10px 14px;margin:0 0 24px}
 #wp{height:4px;border-radius:2px;background:var(--line);margin:10px 0 0;max-width:440px}#wp i{display:block;height:100%;border-radius:2px;background:var(--act)}
@@ -1892,7 +1971,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #td{background:var(--wash);border-radius:8px;padding:18px;margin-top:14px}
 @media(max-width:640px){.value{font-size:42px}.hold{grid-template-columns:minmax(0,1fr) auto}.hold .mid{grid-column:1/-1;grid-row:2}.grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}#log div{grid-template-columns:1fr;gap:0}}
 </style></head><body>
-<div class="top"><div class="wrap"><header><h1><div>__NAME__ <span>Version __VERSION__</span></div><div class="tr"><span>Fake money</span><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><button id="nb" class="small" hidden>Update now</button></div></div><button id="quit" class="stop small">Quit</button><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-label="Settings" title="Settings"><i></i></button></div></h1>
+<div class="top"><div class="wrap"><header><h1><div>__NAME__ <span>Version __VERSION__</span></div><div class="tr"><span>Fake money</span><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="quit" class="stop small">Quit</button><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-label="Settings" title="Settings"><i></i></button></div></h1>
 <div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="quiet">New test</button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
 <div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><button id="toggle" hidden></button></header>
 <nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="recap">Recap</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button data-tab="tests">Tests</button></nav></div></div>
@@ -2252,6 +2331,7 @@ $("end").onclick=async()=>{const t=mine();if(t&&confirm('End "'+t.name+'"? It le
 $("icon").onclick=async()=>{if(await act("/api/icon",{}))$("im").textContent="Done. Finder is showing __NAME__. Drag it to your Dock."};
 let updating=false;function openUpdate(x){$("nv").hidden=!x;$("ub").setAttribute("aria-expanded",x)}
 $("ub").onclick=()=>{$("ne").hidden=true;openUpdate($("nv").hidden)};document.addEventListener("pointerdown",e=>{if(!$("uw").contains(e.target))openUpdate(false)});$("uw").onkeydown=e=>{if(e.key=="Escape"){openUpdate(false);$("ub").focus()}};
+$("nu").onclick=async()=>{$("nu").disabled=true;$("nu").textContent="Checking";try{await call("/api/look-online",{});await pulse()}catch(x){$("ne").textContent=x.message;$("ne").hidden=false}$("nu").disabled=false;$("nu").textContent="Check GitHub now"};
 $("nb").onclick=async()=>{if(keepEdits())return;updating=true;$("ne").hidden=true;$("nb").disabled=true;$("nb").textContent="Updating";try{await call("/api/update",{});light("warn","Updating","This page will refresh by itself.")}catch(x){updating=false;$("nb").disabled=false;$("nb").textContent="Update now";$("ne").textContent=x.message;$("ne").hidden=false}};
 $("quit").onclick=async()=>{if(confirm("Stop all tests and quit?\n\nThey keep what they bought, but the bot can't buy or sell until you open the app again. Hard stops already set at Alpaca stay in place. To leave them running, just close the window instead.")&&await act("/api/quit",{})){$("quit").disabled=true;$("quit").textContent="Quitting"}};
 $("rf").oninput=()=>{edited(true);$("rm").textContent="";warn()};$("ru").onclick=()=>{fill();warn()};
@@ -2292,7 +2372,7 @@ function shine(){if(!beat||!tests||updating)return;if(all){const L=live(),n=L.fi
  const age=t.age==null?null:t.age+(Date.now()-beat.at)/1000,l=age==null?"No checks yet.":"Last check "+ago(age)+".";
  if(!t.running)light("off","Stopped",t.connecting?"Connecting to Alpaca.":t.stopped=="loss"?"It reached its total loss limit, so it sold everything.":l);
  else if(t.ok&&t.paused)light("warn","Paused until tomorrow","It hit its daily loss limit, so it sold everything.");else if(t.ok)light("on","Running",l+(beat.awake?" Keeping this computer awake.":""));else light("warn","Not getting through",l+" See Activity on the Overview tab for the reason.")}
-async function pulse(){try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":"No newer version was found. __GET_NEW__"}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;$("hs2").textContent=!d.alert.link?"Off.":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;
+async function pulse(){try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;$("hs2").textContent=!d.alert.link?"Off.":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;
  if(!mine()||mine().ended){const L=live(),m=L.find(t=>t.id==memo())||L[0];const was=sel;sel=m?m.id:null;connected=null;if(sel&&was!==sel)load()}
  buttons();pills();own();showTests();show();shine();cards();if(fresh&&all)load()}catch(e){if(e instanceof TypeError&&updating&&Date.now()-(updating===true?updating=Date.now():updating)<60000){light("warn","Updating","This page will refresh by itself.")}else if(e instanceof TypeError){beat=null;light("off","App is closed","Your tests are not running. Open it again.")}else if(/out of date/.test(e.message))location.reload();else say(e.message)}}
 // ---- value over time
@@ -2406,9 +2486,7 @@ class Handler(BaseHTTPRequestHandler):
                            .replace("__VERSION__", VERSION)
                            .replace("__NAME__", NAME)
                            .replace("__GET_NEW__", f"When {SHARED_BY} sends you one, put the zip in the folder "
-                                    "this app is in, and it will show up here." if SHARED_BY else
-                                    "When you get one, save its app and bot files in your trading bot folder, "
-                                    "and it will show up here.")
+                                    "this app is in, and it will show up here." if SHARED_BY else "")
                            .replace("__SHARED__", f". Made by {SHARED_BY}. If you want something in the app "
                                     f"changed, ask {SHARED_BY}." if SHARED_BY else ""), "text/html")
             return
@@ -2448,6 +2526,8 @@ class Handler(BaseHTTPRequestHandler):
                 set_tax_rates(d)
             elif path == "/api/icon":
                 make_icon()
+            elif path == "/api/look-online":
+                look_now()
             elif path == "/api/update":
                 start_update(self.server)
             elif path == "/api/quit":
@@ -2542,6 +2622,8 @@ def main():
             threading.Thread(target=connect_saved, daemon=True,
                              args=(test, bool(resume or auto_on()) and bool(test.info.get("on")))).start()
     threading.Thread(target=keep_pinging, daemon=True).start()
+    if not SHARED_BY:
+        threading.Thread(target=keep_looking, daemon=True).start()
     print(f"App is open at {url}\nIf you started it from this window, keep this window open while the bot runs.")
     if not resume:                  # after an update, the window that is already open refreshes itself
         open_window(url)
