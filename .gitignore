@@ -1,0 +1,21 @@
+# Only the app itself belongs here. Everything below is private to each person's computer.
+tests/
+old_tests/
+paper_keys.json
+settings.json
+*.json
+*.csv
+*.log
+*.tmp
+*.new
+*.zip
+last_check.txt
+
+# Copies kept in the app's folder for updating
+app-v*.py
+bot-v*.py
+README-v*.md
+for friends/
+
+__pycache__/
+.DS_Store
