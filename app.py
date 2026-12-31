@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "46"
+VERSION = "47"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2286,10 +2286,10 @@ PAGE = r"""<!DOCTYPE html>
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 html{scrollbar-gutter:stable}.wrap{max-width:1100px;margin:auto;padding:0 20px}
 .top{background:var(--wash)}
-header{position:relative;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:14px 0 8px}
-h1{font-size:16px;font-weight:600;margin:0;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px}h1 .tr{display:flex;align-items:center;gap:14px}h1 .tr{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}h1 .tr button{font-weight:600}h1 span{font-weight:400;color:var(--soft);white-space:nowrap}h1 div:first-child span{font-size:14px;margin-left:6px}
+header{position:relative;display:flex;align-items:center;gap:8px 22px;flex-wrap:wrap;padding:14px 0 6px}
+h1{font-size:16px;font-weight:600;line-height:1.25;margin:0;flex:none}h1 span{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:1px}.tr{display:flex;align-items:center;gap:14px;margin-left:auto;flex:none}.strow{display:flex;align-items:center;gap:16px;width:100%;min-height:42px}
 h2{font-size:18px;font-weight:600;margin:0 0 4px}h3{font-size:16px;font-weight:600;margin:0 0 8px}
-#light{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;width:100%;min-height:24px}#toggle{margin-left:auto}#toggle.gone{visibility:hidden}#lt{font-weight:600;display:flex;align-items:center;gap:8px}
+#light{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;flex:1 1 auto;min-width:0}#toggle{margin-left:auto}#toggle.gone{visibility:hidden}#lt{font-weight:600;display:flex;align-items:center;gap:8px}
 #lt::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}
 #light.on #lt{color:var(--up)}#light.warn #lt{color:var(--warn)}#light.off #lt{color:var(--down)}
 .soft{color:var(--soft);font-size:14px}.up{color:var(--up)}.down{color:var(--down)}
@@ -2333,11 +2333,11 @@ summary{cursor:pointer;font-size:18px;font-weight:600}#log{margin-top:8px}#log d
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px;align-items:end}fieldset{border:0;padding:0;margin:0 0 26px;min-width:0}legend{padding:0;font-size:16px;font-weight:600;margin-bottom:8px}
 .row{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin-top:14px}.row button{height:44px}
 .item{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0}
-#bar{position:relative;width:100%;display:flex;gap:10px 16px;align-items:center;padding:6px 0}@media(max-width:560px){#bar{flex-wrap:wrap}#toggle{margin-left:0}#toggle.gone{display:none}}
-#sw{display:flex;align-items:center;gap:10px;min-width:0;max-width:440px;background:var(--bg);color:var(--ink);border-color:var(--edge)}#sw .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bar{position:relative;display:flex;gap:14px;align-items:center;flex:1 1 0;min-width:0}@media(max-width:760px){header h1{flex:1 1 auto}#bar{order:3;flex:1 0 100%}.strow{order:4}}
+#sw{display:flex;align-items:center;gap:10px;min-width:0;max-width:300px;background:var(--bg);color:var(--ink);border-color:var(--edge);padding:7px 14px}#sw .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sw::after{content:"";width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);flex:none;margin-left:4px}#sw[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
 #add-test,#back,#toggle{white-space:nowrap}#toggle{padding:7px 16px;font-size:15px}.first{display:flex;justify-content:flex-end;align-items:flex-start;gap:20px;margin-bottom:24px}.first .do{flex:1 1 auto;margin:0 auto 0 0}#back{flex:none}@media(max-width:640px){.first:has(.do:not([hidden])){flex-direction:column-reverse;align-items:flex-end;gap:12px}.first .do{width:100%;max-width:none}}#back::before{content:"";display:inline-block;width:7px;height:7px;border:solid;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(45deg);margin-right:8px}
-#pills{position:absolute;z-index:5;top:100%;left:0;width:min(440px,100%);max-height:min(60vh,460px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:6px}
+#pills{position:absolute;z-index:5;top:100%;left:0;width:min(380px,calc(100vw - 40px));margin-top:6px;max-height:min(60vh,460px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:6px}
 #pills button{display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:9px 12px;border:0;background:none;color:var(--ink);font-weight:500;text-align:left}#pills button:hover{background:var(--wash)}#pills .nm{overflow-wrap:anywhere}
 #pills button[aria-current]{background:var(--wash);font-weight:600}#pills #all-tests{border-bottom:1px solid var(--line);border-radius:6px 6px 0 0;margin-bottom:4px}
 .dt{width:9px;height:9px;border-radius:50%;border:2px solid var(--soft);flex:none}.dt.on{background:var(--up);border-color:var(--up)}.dt.warn{background:var(--warn);border-color:var(--warn)}
@@ -2352,8 +2352,8 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #gc{position:relative;min-height:300px}#gc svg{display:block;width:100%;height:auto;touch-action:pan-y}#gc text{font-size:12px;fill:var(--soft)}#gc text.ink{fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 #tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:6px;padding:5px 10px;font-size:13px;white-space:nowrap}
 #uw{position:relative}#ub::after{content:"";display:inline-block;width:6px;height:6px;border:solid;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg);margin-left:9px}#ub[aria-expanded=true]::after{transform:rotate(225deg)}#ub.new{background:var(--act);color:var(--on)}
-#nv{position:absolute;z-index:6;top:calc(100% + 8px);right:0;width:min(330px,calc(100vw - 40px));background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:16px;font-weight:400;font-size:16px}#nv p{margin:10px 0 0;font-size:14px}#nv .btns{margin-top:12px}#nw div+div{margin-top:6px}#nt{font-weight:600}
-@media(max-width:560px){h1{flex-wrap:wrap;position:relative}h1 .tr{width:100%;justify-content:flex-start}h1 #hm{margin-left:auto}#uw{position:static}#nv{right:auto;left:0}}
+#nv{position:absolute;z-index:6;top:calc(100% + 8px);right:0;width:min(330px,calc(100vw - 94px));background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:16px;font-weight:400;font-size:16px}#nv p{margin:10px 0 0;font-size:14px}#nv .btns{margin-top:12px}#nw div+div{margin-top:6px}#nt{font-weight:600}
+
 #msg{background:var(--wash);border-left:4px solid var(--down);padding:10px 14px;margin:0 0 24px}
 #wp{height:4px;border-radius:2px;background:var(--line);margin:10px 0 0;max-width:440px}#wp i{display:block;height:100%;border-radius:2px;background:var(--act)}
 .chk{background:var(--wash);border-left:4px solid var(--warn);padding:12px 16px;margin:0 0 18px;font-size:14px}.chk h4{margin:0 0 4px;font-size:15px;font-weight:600}.chk ul{margin:0;padding-left:18px}.chk li{margin:4px 0}#wr .chk{margin:0}
@@ -2376,9 +2376,10 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #td{background:var(--wash);border-radius:8px;padding:18px;margin-top:14px}
 @media(max-width:640px){.value{font-size:42px}.grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}#log div{grid-template-columns:1fr;gap:0}}
 </style></head><body>
-<div class="top"><div class="wrap"><header><h1><div>__NAME__ <span>Version __VERSION__</span></div><div class="tr"><span>Fake money</span><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-haspopup="dialog" aria-label="Settings" title="Settings"><i></i></button></div></h1>
-<div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="link">New test</button><button id="toggle" hidden></button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
-<div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div>
+<div class="top"><div class="wrap"><header><h1>__NAME__<span>Version __VERSION__, fake money</span></h1>
+<div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="link">New test</button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
+<div class="tr"><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-haspopup="dialog" aria-label="Settings" title="Settings"><i></i></button></div>
+<div class="strow"><div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><button id="toggle" hidden></button></div>
 <div id="sp" role="dialog" aria-labelledby="s0" hidden><h2 id="s0">Settings</h2><p id="se" class="down" role="alert" hidden></p>
 <div class="sr"><div id="ah">Appearance</div><div id="lk" class="pick" role="radiogroup" aria-labelledby="ah"><label><input type="radio" name="look" value="light"><span>Light</span></label><label><input type="radio" name="look" value="dark"><span>Dark</span></label><label title="Follows this computer's own setting"><input type="radio" name="look" value="device"><span>Auto</span></label></div></div>
 <label class="sr"><span>Open when I sign in<span class="sub">Tests that were running start again by themselves.</span></span><input id="auto" class="switch" type="checkbox"></label>
