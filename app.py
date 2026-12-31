@@ -38,7 +38,7 @@ import bot
 
 PORT = 8765
 PHONE_PORT = 8766                   # a second, look-only door, used only by the phone view
-VERSION = "50"
+VERSION = "51"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2446,7 +2446,7 @@ PAGE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">__HEAD__
 <title>__NAME__</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--wash:#eef2f8;--ink:#17233b;--soft:#56637b;--line:#d8dfe9;--edge:#8391a8;--act:#2b4acb;--on:#fff;--up:#0a7450;--down:#b2301f;--warn:#8a5200}
+:root{color-scheme:light dark;--bg:#eef0f3;--wash:#e0e4ea;--ink:#29344a;--soft:#525e74;--line:#cdd3dc;--edge:#768399;--act:#3049b5;--on:#f7f8fa;--up:#0b6847;--down:#a12c1d;--warn:#7d4b04}
 @media(prefers-color-scheme:dark){:root[data-look=device]{--bg:#141c2c;--wash:#1f2a3f;--ink:#edf1f8;--soft:#a5b1c6;--line:#303d55;--edge:#7484a0;--act:#9db2ff;--on:#141c2c;--up:#5fd0a0;--down:#ff9585;--warn:#f0b45c}}
 :root[data-look=dark]{color-scheme:dark;--bg:#141c2c;--wash:#1f2a3f;--ink:#edf1f8;--soft:#a5b1c6;--line:#303d55;--edge:#7484a0;--act:#9db2ff;--on:#141c2c;--up:#5fd0a0;--down:#ff9585;--warn:#f0b45c}:root[data-look=light]{color-scheme:light}
 *{box-sizing:border-box}[hidden]{display:none!important}
