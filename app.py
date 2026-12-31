@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "41"
+VERSION = "42"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2133,7 +2133,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 <form id="hf"><label>Ping link<input id="hl" placeholder="https://hc-ping.com/" autocomplete="off" spellcheck="false"></label><button class="quiet small">Save</button></form></details><div id="hs2" class="sub" role="status"></div></section>
 <section id="iconbox"><button id="icon" class="quiet small">Make an app icon</button><div id="im" class="sub" role="status">For your Dock, so you don't need Terminal.</div></section>
 <section class="sub">Version __VERSION____SHARED__</section></div></header>
-<nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="recap">Recap</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button data-tab="tests">Tests</button></nav></div></div>
+<nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button data-tab="recap">Recap</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button><button data-tab="tests">Tests</button></nav></div></div>
 <main class="wrap"><p id="msg" role="alert" hidden></p>
 <div id="top" class="first" hidden><div id="do" class="do"><h2>What it's doing</h2><div id="dt"></div><div class="btns" id="db"></div></div><button id="back" class="quiet small" hidden>Back to all tests</button></div>
 <section id="new" class="block" hidden><h2 id="nh">New test</h2><div id="nr" class="soft">Use paper keys for the same Alpaca account this test used before. If you no longer have them, select that account in the Alpaca dashboard and generate new ones. The test keeps its results, rules, and holdings, and starts right away.</div><div id="ni" class="soft">Each test needs its own Alpaca paper account. In the Alpaca dashboard, click the account number, choose "Open New Paper Account", then generate keys for it.</div>
