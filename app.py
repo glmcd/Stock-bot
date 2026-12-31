@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "44"
+VERSION = "45"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2254,11 +2254,11 @@ PAGE = r"""<!DOCTYPE html>
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 html{scrollbar-gutter:stable}.wrap{max-width:1100px;margin:auto;padding:0 20px}
 .top{background:var(--wash)}
-header{position:relative;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:18px 0 14px}
+header{position:relative;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:14px 0 8px}
 h1{font-size:16px;font-weight:600;margin:0;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px}h1 .tr{display:flex;align-items:center;gap:14px}h1 .tr{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}h1 .tr button{font-weight:600}h1 span{font-weight:400;color:var(--soft);white-space:nowrap}h1 div:first-child span{font-size:14px;margin-left:6px}
 h2{font-size:18px;font-weight:600;margin:0 0 4px}h3{font-size:16px;font-weight:600;margin:0 0 8px}
-#light{flex:1 1 200px;min-width:0}#ls{min-height:21px}header>#toggle{min-width:142px}#toggle.gone{visibility:hidden}#lt{font-size:24px;font-weight:600;display:flex;align-items:center;gap:10px;line-height:1.3}
-#lt::before{content:"";width:12px;height:12px;border-radius:50%;background:currentColor;flex:none}
+#light{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;width:100%;min-height:24px}#toggle{margin-left:auto}#toggle.gone{visibility:hidden}#lt{font-weight:600;display:flex;align-items:center;gap:8px}
+#lt::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}
 #light.on #lt{color:var(--up)}#light.warn #lt{color:var(--warn)}#light.off #lt{color:var(--down)}
 .soft{color:var(--soft);font-size:14px}.up{color:var(--up)}.down{color:var(--down)}
 nav{display:flex;gap:24px;overflow-x:auto}
@@ -2275,8 +2275,8 @@ input:not([type=checkbox]):not([type=radio]),select{display:block;width:100%;hei
 input[type=checkbox],input[type=radio]{accent-color:var(--act)}
 form.narrow{max-width:440px;display:grid;gap:14px;margin-top:14px}form.narrow button{justify-self:start}
 .value{font-size:52px;font-weight:600;line-height:1.1;letter-spacing:-.02em}
-.hold{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr) auto;gap:6px 24px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
-.hold b{font-weight:600}.hold .end{text-align:right}
+.hold{border-top:1px solid var(--line)}.hold summary{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 0;font-size:16px;font-weight:400;list-style:none}.hold summary::-webkit-details-marker{display:none}.hold .end{text-align:right;margin-left:auto}.hold summary::after{content:"";flex:none;width:7px;height:7px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin:0 3px}.hold[open] summary::after{transform:translateY(2px) rotate(225deg)}.hold .mid{padding:0 0 16px}.hold .mid .track{margin-top:10px}
+.extra summary{font-size:15px;font-weight:500}.extra{margin-top:16px}#vx{margin-top:2px}.now{margin:12px 0 0;font-size:14px}button.calm{border-color:var(--line);color:var(--ink)}.gh{margin:18px 0 6px;font-size:14px;font-weight:600;color:var(--soft)}
 .track{position:relative;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--down),var(--line) var(--zero),var(--up));margin:5px 0 7px}
 .track.follow{background:linear-gradient(90deg,var(--line),var(--up))}.track i{position:absolute;top:-5px;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
 .ends{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--soft)}
@@ -2295,16 +2295,16 @@ td:last-child,th:last-child{padding-right:0}td.n{white-space:nowrap}
 .vg{position:relative;margin-top:14px}.vg svg{display:block;width:100%;height:auto}.vg text{font-size:12px;fill:var(--soft)}.vg .tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:6px;padding:5px 10px;font-size:13px;white-space:pre}
 .key{display:flex;gap:18px;font-size:13px;margin-top:4px}.key span::before{content:"";display:inline-block;width:18px;border-top:2px solid var(--act);vertical-align:middle;margin-right:6px}.key .k2::before{border-top:2px dashed var(--soft)}
 td.diff{font-weight:600;color:var(--act)}
-.sellrow{margin-top:6px}.mini .end .small{margin-top:4px;padding:2px 10px}.grp+.grp{margin-top:22px}.gh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:6px 0;font-size:14px}.gh h4{margin:0;font-size:15px;font-weight:600}
+.sellrow{margin-top:6px}.grp+.grp{margin-top:22px}.rv .gh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0;color:inherit}.rv .gh h4{margin:0;font-size:15px;font-weight:600}
 .amt{font-size:14px;font-weight:500}.sub{font-size:13px;color:var(--soft);line-height:1.35}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 summary{cursor:pointer;font-size:18px;font-weight:600}#log{margin-top:8px}#log div{display:grid;grid-template-columns:118px minmax(0,1fr);gap:12px;font-size:14px;padding:6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}#log span{color:var(--soft)}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px;align-items:end}fieldset{border:0;padding:0;margin:0 0 26px;min-width:0}legend{padding:0;font-size:16px;font-weight:600;margin-bottom:8px}
 .row{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin-top:14px}.row button{height:44px}
 .item{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0}
-#bar{position:relative;width:100%;display:flex;gap:10px;align-items:center;padding:4px 0 10px}
+#bar{position:relative;width:100%;display:flex;gap:10px 16px;align-items:center;padding:6px 0}@media(max-width:560px){#bar{flex-wrap:wrap}#toggle{margin-left:0}#toggle.gone{display:none}}
 #sw{display:flex;align-items:center;gap:10px;min-width:0;max-width:440px;background:var(--bg);color:var(--ink);border-color:var(--edge)}#sw .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sw::after{content:"";width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);flex:none;margin-left:4px}#sw[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
-#add-test,#back{white-space:nowrap}.first{display:flex;justify-content:flex-end;align-items:flex-start;gap:20px;margin-bottom:24px}.first .do{flex:1 1 auto;margin:0 auto 0 0}#back{flex:none}@media(max-width:640px){.first{flex-direction:column-reverse;align-items:flex-end;gap:12px}.first .do{width:100%;max-width:none}}#back::before{content:"";display:inline-block;width:7px;height:7px;border:solid;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(45deg);margin-right:8px}
+#add-test,#back,#toggle{white-space:nowrap}#toggle{padding:7px 16px;font-size:15px}.first{display:flex;justify-content:flex-end;align-items:flex-start;gap:20px;margin-bottom:24px}.first .do{flex:1 1 auto;margin:0 auto 0 0}#back{flex:none}@media(max-width:640px){.first:has(.do:not([hidden])){flex-direction:column-reverse;align-items:flex-end;gap:12px}.first .do{width:100%;max-width:none}}#back::before{content:"";display:inline-block;width:7px;height:7px;border:solid;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(45deg);margin-right:8px}
 #pills{position:absolute;z-index:5;top:100%;left:0;width:min(440px,100%);max-height:min(60vh,460px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:6px}
 #pills button{display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:9px 12px;border:0;background:none;color:var(--ink);font-weight:500;text-align:left}#pills button:hover{background:var(--wash)}#pills .nm{overflow-wrap:anywhere}
 #pills button[aria-current]{background:var(--wash);font-weight:600}#pills #all-tests{border-bottom:1px solid var(--line);border-radius:6px 6px 0 0;margin-bottom:4px}
@@ -2313,7 +2313,7 @@ summary{cursor:pointer;font-size:18px;font-weight:600}#log{margin-top:8px}#log d
 .tc{padding:0 24px;border-left:1px solid var(--line);min-width:0}.tc .head{display:flex;justify-content:space-between;gap:10px;align-items:start}.tc .head .sym{font-size:18px;overflow-wrap:anywhere}
 .tc .st{display:flex;align-items:center;gap:7px;font-size:14px}.tc .st::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}.tc .st.off{color:var(--down)}.tc .st.on{color:var(--up)}.tc .st.warn{color:var(--warn)}
 .tc .big{font-size:34px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin-top:12px}.tc h3{margin:22px 0 6px}
-.mini{display:grid;grid-template-columns:minmax(0,1fr) 84px 72px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.mini .track{margin:0}.mini .end{text-align:right}.line{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.line{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
 .btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button.sym{background:none;border:0;padding:0;color:var(--act);font-weight:600;text-align:left}button.sym:hover{text-decoration:underline}
 dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:22px}dialog::backdrop{background:rgba(12,20,38,.5)}
 .dtop{display:flex;justify-content:space-between;gap:12px;align-items:start}#gr{display:flex;gap:6px;margin:14px 0 6px}#gr button{padding:5px 14px;font-size:14px;background:transparent;color:var(--soft);border-color:transparent}#gr button[aria-pressed=true]{background:var(--wash);color:var(--ink)}
@@ -2329,12 +2329,12 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #hm i,#hm i::before,#hm i::after{display:block;width:20px;height:2px;border-radius:1px;background:currentColor}#hm i{position:relative}#hm i::before,#hm i::after{content:"";position:absolute;left:0;top:-6px}#hm i::after{top:6px}
 #hm[aria-expanded=true] i{background:transparent}#hm[aria-expanded=true] i::before{top:0;transform:rotate(45deg)}#hm[aria-expanded=true] i::after{top:0;transform:rotate(-45deg)}
 .sv{margin:0 0 22px}.seg{display:inline-flex;border:1px solid var(--edge);border-radius:6px;overflow:hidden}.seg button{border:0;border-radius:0;background:transparent;color:var(--soft);padding:6px 16px;font-size:14px}.seg button[aria-pressed=true]{background:var(--wash);color:var(--ink)}#sx{margin-top:8px;max-width:760px}#rf.simple [data-adv]{display:none!important}
-.do{background:var(--wash);border-radius:8px;padding:14px 18px;margin-bottom:28px;max-width:760px}.do h2{font-size:15px;margin:0 0 2px}.do p{margin:2px 0}.do .btns{margin-top:10px}.tc .do{padding:10px 14px;margin:14px 0 0;font-size:14px}
+.do{background:var(--wash);border-radius:8px;padding:14px 18px;margin-bottom:28px;max-width:760px}.do h2{font-size:15px;margin:0 0 2px}.do p{margin:2px 0}.do .btns{margin-top:10px}.do .btns:empty{display:none}.tc .do{padding:10px 14px;margin:14px 0 0;font-size:14px}
 #st button.ch{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);border-color:var(--line);padding:12px 16px;margin-top:10px}#st button.ch:hover{background:var(--wash)}#st .ch span{display:block;font-weight:400;font-size:14px;color:var(--soft)}#st .ch.stop b{color:var(--down)}#st .btns{margin-top:14px}#st{width:min(520px,calc(100vw - 24px))}
 #sp{position:absolute;z-index:7;right:0;width:min(400px,100%);max-height:calc(100vh - 90px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(12,20,38,.24);padding:18px 20px 14px;font-size:15px;line-height:1.4}
 #sp h2{font-size:18px;margin:0 0 6px}#sp #se{margin:0 0 8px;font-size:14px}.sr{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:60px;padding:11px 0;border-top:1px solid var(--line);font-weight:500}.sr .sub{display:block;font-weight:400;margin-top:1px}label.sr{cursor:pointer}#sp h2+p+.sr{border-top:0}
 #sp input.switch{appearance:none;flex:none;position:relative;width:42px;height:24px;margin:0;border-radius:12px;background:var(--edge);cursor:pointer;transition:background .15s}#sp input.switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--bg);transition:transform .15s}#sp input.switch:checked{background:var(--act)}#sp input.switch:checked::after{transform:translateX(18px)}
-.pick{display:flex;flex:none;background:var(--wash);border-radius:8px;padding:3px}.pick label{position:relative}.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.pick span{display:block;padding:5px 13px;border-radius:6px;font-size:14px;color:var(--soft)}.pick input:checked+span{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}.pick input:focus-visible+span{outline:3px solid var(--act)}
+.pick{display:flex;flex:none;background:var(--wash);border-radius:8px;padding:3px}.pick label{position:relative}.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.pick button{background:none;border:0;padding:5px 14px;border-radius:6px;font-size:14px;font-weight:500;color:var(--soft)}.pick button[aria-current]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}#sub{margin-right:auto}.pick span{display:block;padding:5px 13px;border-radius:6px;font-size:14px;color:var(--soft)}.pick input:checked+span{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}.pick input:focus-visible+span{outline:3px solid var(--act)}
 #sp summary{font-size:15px;list-style:none}#sp summary::-webkit-details-marker{display:none}.on-off{display:flex;align-items:center;gap:10px;flex:none;color:var(--soft);font-size:14px;font-weight:400}.on-off.yes{color:var(--up);font-weight:500}.on-off.bad{color:var(--down);font-weight:500}.on-off::after{content:"";width:7px;height:7px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin-right:3px}details[open]>summary .on-off::after{transform:translateY(2px) rotate(225deg)}
 #sp .in{padding:2px 0 20px;font-size:14px}#sp .in p{margin:0 0 8px}#sp .in ol{margin:0 0 16px;padding-left:20px;color:var(--soft)}#sp .in li{margin:4px 0}#sp .in a{color:var(--act)}#vf,#hf{display:grid;gap:16px}#sp form label:not(.sr){font-weight:500}#sp form label .sub{font-weight:400}#sp form label:not(.sr) .sub{display:block;margin-top:4px}#vm,#hs2{min-height:18px}#hs2{margin-top:10px}#vf .btns+#vm{margin-top:-8px}
 #sp #vl{list-style:none;margin:4px 0 0;padding:0}#sp #vl li{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 6px;padding:6px 6px 6px 12px;background:var(--wash);border-radius:6px;overflow-wrap:anywhere}#vl button{flex:none;background:none;border:0;padding:3px 8px;font-size:13px;color:var(--down)}.add{display:flex;gap:8px;margin-bottom:4px}.add input{margin:0!important;min-width:0}.opts{border-bottom:1px solid var(--line)}.opts .sr{min-height:54px;padding:9px 0}.foot{border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--soft)}
@@ -2342,11 +2342,11 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #nf section{display:grid;gap:16px}#nf h3{margin:0;outline:0}#nf .tick b{font-weight:600}#nf .tick .sub{display:block}#we{color:var(--down);margin:0}
 .rv{border-top:1px solid var(--line);padding-top:10px}.rv .gh{padding:0 0 4px}.rv dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;margin:0;font-size:14px}.rv dt{color:var(--soft)}.rv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #td{background:var(--wash);border-radius:8px;padding:18px;margin-top:14px}
-@media(max-width:640px){.value{font-size:42px}.hold{grid-template-columns:minmax(0,1fr) auto}.hold .mid{grid-column:1/-1;grid-row:2}.grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}#log div{grid-template-columns:1fr;gap:0}}
+@media(max-width:640px){.value{font-size:42px}.grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}#log div{grid-template-columns:1fr;gap:0}}
 </style></head><body>
-<div class="top"><div class="wrap"><header><h1><div>__NAME__ <span>Version __VERSION__</span></div><div class="tr"><span>Fake money</span><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="quit" class="stop small">Quit</button><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-haspopup="dialog" aria-label="Settings" title="Settings"><i></i></button></div></h1>
-<div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="quiet">New test</button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
-<div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><button id="toggle" hidden></button>
+<div class="top"><div class="wrap"><header><h1><div>__NAME__ <span>Version __VERSION__</span></div><div class="tr"><span>Fake money</span><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-haspopup="dialog" aria-label="Settings" title="Settings"><i></i></button></div></h1>
+<div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="link">New test</button><button id="toggle" hidden></button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
+<div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div>
 <div id="sp" role="dialog" aria-labelledby="s0" hidden><h2 id="s0">Settings</h2><p id="se" class="down" role="alert" hidden></p>
 <div class="sr"><div id="ah">Appearance</div><div id="lk" class="pick" role="radiogroup" aria-labelledby="ah"><label><input type="radio" name="look" value="light"><span>Light</span></label><label><input type="radio" name="look" value="dark"><span>Dark</span></label><label title="Follows this computer's own setting"><input type="radio" name="look" value="device"><span>Auto</span></label></div></div>
 <label class="sr"><span>Open when I sign in<span class="sub">Tests that were running start again by themselves.</span></span><input id="auto" class="switch" type="checkbox"></label>
@@ -2362,10 +2362,11 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 <ol><li>Sign up at <a href="https://healthchecks.io" target="_blank" rel="noopener noreferrer">healthchecks.io</a> and create a check.</li><li>Set its Period to 5 minutes and its Grace Time to 10 minutes.</li><li>Copy its ping link and paste it here.</li></ol>
 <form id="hf"><label>Ping link<input id="hl" placeholder="https://hc-ping.com/" autocomplete="off" spellcheck="false"></label><div class="btns"><button>Save</button></div></form><div id="hs2" class="sub" role="status"></div></div></details>
 <div id="iconbox" class="sr"><div>App icon<div id="im" class="sub" role="status">Opens the app from your Dock</div></div><button id="icon" class="quiet small">Make icon</button></div>
+<div class="sr"><div>Quit the app<span class="sub">Tests stop until you open it again</span></div><button id="quit" class="stop small">Quit</button></div>
 <div class="foot">Version __VERSION____SHARED__</div></div></header>
-<nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button data-tab="recap">Recap</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button><button data-tab="tests">Tests</button></nav></div></div>
+<nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button id="res">Results</button><button data-tab="tests">Tests</button></nav></div></div>
 <main class="wrap"><p id="msg" role="alert" hidden></p>
-<div id="top" class="first" hidden><div id="do" class="do"><h2>What it's doing</h2><div id="dt"></div><div class="btns" id="db"></div></div><button id="back" class="quiet small" hidden>Back to all tests</button></div>
+<div id="top" class="first" hidden><div id="sub" class="pick" role="group" aria-label="Results" hidden><button data-tab="recap">Daily</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button></div><div id="do" class="do" hidden><h2>What it's doing</h2><div id="dt"></div><div class="btns" id="db"></div></div><button id="back" class="quiet small" hidden>Back to all tests</button></div>
 <section id="new" class="block" hidden><h2 id="nh">New test</h2><div id="nr" class="soft">Use paper keys for the same Alpaca account this test used before. If you no longer have them, select that account in the Alpaca dashboard and generate new ones. The test keeps its results, rules, and holdings, and starts right away.</div><div id="ni" class="soft">Each test needs its own Alpaca paper account. In the Alpaca dashboard, click the account number, choose "Open New Paper Account", then generate keys for it.</div>
 <div id="wn" class="soft" style="margin-top:12px"></div><div id="wp" aria-hidden="true"><i></i></div>
 <form id="nf" class="narrow" novalidate>
@@ -2396,9 +2397,9 @@ __W2__</section>
 
 <div id="all" hidden><div id="cards"></div></div>
 <div data-panel="overview" hidden>
-<section class="block"><div class="value" id="eq"></div><div><span id="today"></span><span id="since"></span></div><div id="vs" class="vs"></div><div id="vg" class="vg"></div><div id="vk" class="key" hidden><span>This test</span><span class="k2">Same money in SPY</span></div><div class="soft" id="state" style="margin-top:12px"></div></section>
-<section class="block"><div class="rh"><h2>Holding now</h2><button id="bn" class="quiet small">Buy a stock or coin</button></div><div id="hs"></div><div id="tg" class="tog"></div><div id="pos"></div></section>
-<section class="block" id="sb" hidden><h2>Sold recently</h2><div class="soft" style="margin-bottom:6px">Changed your mind? You can buy these again.</div><div id="sl"></div></section>
+<section class="block"><div class="value" id="eq"></div><div><span id="today"></span><span id="since"></span></div><div id="vx"></div><div id="vg" class="vg"></div><div id="vk" class="key" hidden><span>This test</span><span class="k2">Same money in SPY</span></div><details id="mn1" class="extra"><summary>More numbers</summary><div id="vs" class="vs"></div><div class="soft" id="tg" style="margin-top:10px"></div><div class="soft" id="state" style="margin-top:6px"></div></details></section>
+<section class="block"><div class="rh"><h2>Holding now</h2><button id="bn" class="quiet small">Buy a stock or coin</button></div><div id="hs" class="soft"></div><div id="pos"></div></section>
+<details class="block" id="sb" hidden><summary>Sold recently</summary><div class="soft" style="margin-bottom:6px">Changed your mind? You can buy these again.</div><div id="sl"></div></details>
 <section class="block"><h2>Trades</h2><div class="scroll" id="tr"></div><button id="more" class="link" hidden></button></section>
 <details class="block" id="act"><summary>Activity</summary><div id="log"></div></details></div>
 
@@ -2453,12 +2454,13 @@ const when=s=>{const d=new Date(s.replace(" ","T"));return isNaN(d)?s:d.toLocale
 async function call(path,body,id=sel){const r=await fetch(path+(path.includes("?")?"&":"?")+"t="+encodeURIComponent(id||""),{method:body?"POST":"GET",headers:{"X-Token":T,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
  const d=await r.json();if(!r.ok)throw Error(d.error);return d}
 function say(t){const o=!$("sp").hidden,m=$(o?"se":"msg");if(!o||!t)$("se").hidden=$("msg").hidden=true;m.textContent=t||"";m.hidden=!t}
+const RESULTS=["recap","insights","taxes"];let lastResult="recap";
 function show(){if(!tests)return;const any=live().length,make=creating||!any,own=tab!="tests"&&tab!="recap"&&tab!="market"&&tab!="taxes";$("tax").hidden=make||tab!="taxes";$("mk").hidden=make||tab!="market";$("rc").hidden=make||tab!="recap";const grid=all&&!make&&tab=="overview";
  $("all").hidden=!grid;$("pick").hidden=!(all&&!make&&(tab=="rules"||tab=="insights"));if(!$("pick").hidden)$("pl").replaceChildren(...live().map(t=>{const b=el("button",t.name,"quiet");b.onclick=()=>choose(t.id);return b}));
  if(make&&($("new").hidden||wfor!==again))wizOpen();$("new").hidden=!make;if(make)wizPaint();$("nc").hidden=!any&&!again;$("tabs").hidden=!any;$("toggle").hidden=!any;$("toggle").classList.toggle("gone",make||all||!connected);$("mine").hidden=!sel||all;
  $("login").hidden=make||all||!own||connected!==false||connecting;$("wait").hidden=make||all||!own||!(connecting&&connected===false);
  document.querySelectorAll("[data-panel]").forEach(p=>{const n=p.dataset.panel;p.hidden=make?!(n=="tests"&&!any&&tests.length):n!=tab||(own&&(all||!connected))});
- $("do").hidden=document.querySelector("[data-panel=overview]").hidden;$("back").hidden=any<2||grid;$("top").hidden=$("do").hidden&&$("back").hidden;
+ $("do").hidden=document.querySelector("[data-panel=overview]").hidden;$("back").hidden=any<2||grid;$("sub").hidden=make||!RESULTS.includes(tab);$("top").hidden=$("do").hidden&&$("back").hidden&&$("sub").hidden;$("res").toggleAttribute("aria-current",!make&&RESULTS.includes(tab));if(RESULTS.includes(tab))lastResult=tab;
  document.querySelectorAll("[data-tab]").forEach(b=>b.dataset.tab==tab&&!make?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"))}
 // ---- do the rules add up? These only warn. Nothing is blocked.
 let board=null,warned="";
@@ -2632,6 +2634,7 @@ function pills(){const L=live();$("bar").hidden=!L.length;if(!L.length)return;co
 $("sw").onclick=()=>openMenu(!menu);document.addEventListener("pointerdown",e=>{if(menu&&!$("bar").contains(e.target))openMenu(false)});
 $("bar").onkeydown=e=>{if(!menu)return;const B=[...$("pills").children],i=B.indexOf(document.activeElement),m={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:B.length-1}[e.key];if(e.key=="Escape"){e.preventDefault();openMenu(false,true)}else if(e.key=="Tab")openMenu(false);else if(m!=null){e.preventDefault();B[Math.max(0,Math.min(B.length-1,m))].focus()}};
 $("add-test").onclick=()=>{openMenu(false);if(keepEdits())return;edited(false);creating=true;again=null;if(!$("new").hidden)wizOpen();say();pills();show();$("nn").focus()};
+$("res").onclick=()=>document.querySelector("[data-tab="+lastResult+"]").click();
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(creating){creating=false;again=null;pills()}say();show();scrollTo(0,0);if(tab=="overview"&&!all)load();if(tab=="insights"&&!all)loadInsights();if(tab=="recap")loadRecap();if(tab=="market")loadMarket();if(tab=="taxes")loadTaxes()});
 function table(box,heads,rows,empty){box.replaceChildren();if(!rows.length){box.append(el("p",empty,"soft"));return}
  const t=el("table"),h=t.insertRow();heads.forEach(x=>h.append(el("th",x)));
@@ -2640,13 +2643,13 @@ const symbol=(s,id)=>{const b=el("button",s,"sym");b.title="Show graph";b.onclic
 function tradeTable(box,list,empty,plain){table(box,["When","Trade","Price","Amount","Why"],list.map(t=>[when(t.time),
  {t:(t.side=="buy"?"Bought ":"Sold ")+t.symbol,note:names[t.symbol.replace("/","")],graph:plain?"":t.symbol},t.price?price(+t.price):"",+(+t.shares).toFixed(6),
  {t:(t.status=="filled"?"":"Order "+t.status+". ")+t.reason[0].toUpperCase()+t.reason.slice(1),wrap:1}]),empty)}
-function paintTrades(){tradeTable($("tr"),allTrades?trades:trades.slice(0,6),running?"No trades yet.":"No trades yet. Start the bot to begin.");
- $("more").hidden=trades.length<=6;$("more").textContent=allTrades?"Show fewer":"Show all "+trades.length}
+function paintTrades(){tradeTable($("tr"),allTrades?trades:trades.slice(0,3),running?"No trades yet.":"No trades yet. Start the bot to begin.");
+ $("more").hidden=trades.length<=3;$("more").textContent=allTrades?"Show fewer":"Show all "+trades.length}
 $("more").onclick=()=>{allTrades=!allTrades;paintTrades()};
 const never=r=>r.sell_if_down_percent>=100&&r.sell_if_up_percent>=1000;
 const full=p=>p.coin&&p.symbol.endsWith("USD")&&!p.symbol.includes("/")?p.symbol.slice(0,-3)+"/USD":p.symbol;
 const total=P=>{const c=P.filter(p=>p.coin).length,s=P.length-c,w=(n,x)=>n+" "+x+(n==1?"":"s");return[s&&w(s,"stock"),c&&w(c,"coin")].filter(Boolean).join(" and ")+", worth "+usd(P.reduce((a,p)=>a+p.value,0))};
-function split(P,row){return[["Stocks",P.filter(p=>!p.coin)],["Coins",P.filter(p=>p.coin)]].filter(([,g])=>g.length).map(([n,g])=>{const b=el("div",null,"grp"),h=el("div",null,"gh"),x=g.reduce((a,p)=>a+p.gain,0),v=el("span",g.length+", worth "+usd(g.reduce((a,p)=>a+p.value,0))+", ");v.append(el("span",chg(x),tone(x)));h.append(el("h4",n),v);b.append(h,...g.map(row));return b})}
+function split(P,row){const G=[["Stocks",P.filter(p=>!p.coin)],["Coins",P.filter(p=>p.coin)]].filter(([,g])=>g.length);return G.map(([n,g])=>{const b=el("div",null,"grp");if(G.length>1)b.append(el("h4",n,"gh"));b.append(...g.map(row));return b})}
 let buying=null;const heldNow=new Set();
 function againButton(s){const b=el("button","Buy again","quiet small");b.setAttribute("aria-label","Buy "+s+" again");b.onclick=()=>openBuy(s);return b}
 function openBuy(s,kind){buying={s,id:sel,kind};const T=buyers();$("bw").hidden=!kind;$("bx").replaceChildren(...T.map(t=>{const o=el("option",t.name);o.value=t.id;o.selected=t.id==sel;return o}));const amt=()=>{const t=T.find(t=>t.id==(kind?$("bx").value:sel));if(t?.rules)$("ba").value=t.rules.weekly_buy_dollars};$("bx").onchange=amt;$("bt").textContent=kind?"Buy "+s:s?"Buy "+s+" again":"Buy a stock or coin";$("bk").hidden=!!s;$("bs").required=!s;$("bs").value="";$("bi").textContent="Buys once, at the current price. The bot then watches it for your up, down, and total loss rules. It won't sell it just because its trend turns down.";amt();$("be").hidden=true;$("bg").disabled=false;$("bg").textContent="Buy";$("bd").showModal();if(s)$("ba").select();else $("bs").focus()}
@@ -2678,37 +2681,39 @@ function track(p,r){if(p.high){const f=floorOf(p,r),h=Math.max(p.high,p.now),k=e
 function versus(v,start,spy,cost,lim){const o=[],row=(a,b,c)=>{o.push(el("span",a),el("span",b,c||""))};if(v==null||start==null)return o;const mine=(v-start)/start*100;
  if(spy==null)row("Same money in SPY","Starts when the market opens");else{row("Same money in SPY",usd(start*(1+spy/100))+" ("+pct(spy)+")");const g=mine-spy;row("Compared with SPY",Math.abs(g)<.05?"About even":Math.abs(g).toFixed(1)+" points "+(g>0?"ahead":"behind"),Math.abs(g)<.05?"":g>0?"up":"down")}
  if(cost>=.01)row("After estimated costs",usd(v-cost)+" (about "+usd(cost)+" in costs)");if(lim)row("Total loss limit","Stops at "+usd(start*(1-lim/100)));return o}
+function spyLine(v,start,spy){if(v==null||start==null||spy==null||mine()?.hold)return[];const g=(v-start)/start*100-spy;return[el("span",Math.abs(g)<.05?"About even with SPY":Math.abs(g).toFixed(1)+" points "+(g>0?"ahead of":"behind")+" SPY","soft")]}
+const openRows=new Set(),keepOpen=(d,k)=>{d.open=openRows.has(k);d.ontoggle=()=>{if(d.isConnected)d.open?openRows.add(k):openRows.delete(k)};d.firstChild.dataset.k="o"+k;return d};
 const boards={};
 async function loadAll(){const L=live();await Promise.all(L.map(async t=>{try{boards[t.id]=await call("/api/status",null,t.id);boards[t.id].error=null;Object.assign(names,boards[t.id].names)}catch(e){boards[t.id]={...boards[t.id],error:e.message}}}));cards()}
 function cards(){if(!all)return;const f=document.activeElement,key=f&&$("cards").contains(f)?f.dataset.k:null;$("cards").replaceChildren(...live().map(t=>{
- const d=boards[t.id],c=el("section",null,"tc"),h=el("div",null,"head"),l=el("div"),nm=el("button",t.name,"sym"),b=el("button",t.stopping?"Stopping":t.running?"Stop":"Start",(t.running?"stop":"")+" small");
+ const d=boards[t.id],c=el("section",null,"tc"),h=el("div",null,"head"),l=el("div"),nm=el("button",t.name,"sym"),b=el("button",t.stopping?"Stopping":t.running?"Stop":"Start","quiet small calm");
  nm.title="Open this test";nm.dataset.k="n"+t.id;nm.onclick=()=>{choose(t.id);scrollTo(0,0)};l.append(nm,el("div",t.running?(!t.ok?"Not getting through":t.selling?"Selling everything":t.paused?"Paused until tomorrow":t.no_buying?"Running, buying paused":"Running"):t.connecting?"Connecting":t.stopped=="loss"?"Stopped by the total loss limit":t.stopped=="sold"?"Sold everything and stopped":"Stopped","st "+(t.running?(t.ok?"on":"warn"):"off")));
  b.disabled=t.stopping||!t.connected;b.dataset.k="b"+t.id;b.setAttribute("aria-label",b.textContent+" "+t.name);b.onclick=()=>{if(t.running)return stopChoices(tests.find(x=>x.id==t.id));b.disabled=true;act("/api/start",{},t.id).then(ok=>{if(!ok)b.disabled=false})};h.append(l,b);c.append(h);
  const v=d?.equity??t.end;c.append(el("div",v==null?"":usd(v),"big"));
  if(v!=null&&t.start!=null){const x=v-t.start;c.append(el("div",flat(x)?"Level since "+day(t.from):chg(x)+" ("+pct(x/t.start*100)+") since "+day(t.from),tone(x)))}
- {const w=el("div",null,"vs");w.append(...versus(v,t.start,d?.spy??t.spy,t.costs));c.append(w)}
+ if(!t.hold)c.append(...spyLine(v,t.start,d?.spy??t.spy));
  if(d?.error)c.append(el("p",d.error,"soft"));
  if(!d||(!d.connected&&!d.error)){if(d&&!t.connecting){const k=el("button","Enter keys","quiet small");k.style.marginTop="12px";k.onclick=()=>choose(t.id);c.append(k)}return c}
  if(!d.connected)return c;
- if(d.doing?.length){const w=el("div",null,"do");w.append(...d.doing.map(x=>el("p",x)));c.append(w)}
- c.append(el("h3","Holding now"));if(!d.positions.length)c.append(el("div","Nothing yet.","soft"));else{const x=el("div",total(d.positions));x.style.marginBottom="8px";c.append(x);const tt=togetherText(d);if(tt){x.style.marginBottom="0";c.append(el("div",tt,"tog soft"))}}
- c.append(...split(d.positions,p=>{const m=el("div",null,"mini"),a=el("div"),s=symbol(full(p),t.id);s.dataset.k="s"+t.id+p.symbol;a.append(s,el("div",names[p.symbol.replace("/","")]||"","sub"),el("div",held(p)+", "+usd(p.value),"amt"));m.append(a,never(d.rules)?el("div","Holding","sub"):track(p,d.rules),(()=>{const z=el("div",null,"end");z.append(el("div",pct(p.percent),tone(p.gain)));if(!never(d.rules))z.append(sellButton(p,d.rules,t.id));return z})());return m}));
- c.append(el("h3","Latest trades"));if(!d.trades.length)c.append(el("div","None yet.","soft"));
- d.trades.slice(0,3).forEach(x=>{const m=el("div",null,"line");m.append(el("span",(x.side=="buy"?"Bought ":"Sold ")+x.symbol+(x.price?" at "+price(+x.price):"")),el("span",when(x.time),"soft"));c.append(m)});
- return c}));if(key)[...$("cards").querySelectorAll("button")].find(b=>b.dataset.k==key)?.focus()}
-function holding(p,r){const box=el("div",null,"hold"),s=full(p),dn=r.sell_if_down_percent,up=r.sell_if_up_percent;
- const a=el("div");a.append(symbol(s),el("div",names[p.symbol.replace("/","")]||"","sub"),el("div",held(p),"amt"));
- const m=el("div",null,"mid"),k=track(p,r),e=el("div",null,"ends");
- if(p.high)e.append(el("span","Following. Sells at "+price(floorOf(p,r))),el("span","High "+price(Math.max(p.high,p.now))));else e.append(el("span","Sells at "+price(p.bought*(1-dn/100))),el("span",(r.trail_percent?"Starts following at ":"Sells at ")+price(p.bought*(1+up/100))));
- m.append(el("div","Bought at "+price(p.bought)+(p.now?", now "+price(p.now):""),"sub"));if(never(r))m.append(el("div","Held for good. The bot won't sell it.","sub"));else{m.append(k,e);if(p.stop)m.append(el("div","Hard stop set at Alpaca: "+price(p.stop),"sub"))}
- const z=el("div",null,"end");z.append(el("b",usd(p.value)),el("div",chg(p.gain)+" ("+pct(p.percent)+")",tone(p.gain)));if(!never(r)){const w=el("div",null,"sellrow");w.append(sellButton(p,r,sel));z.append(w)}box.append(a,m,z);return box}
+ if(d.doing?.length)c.append(el("p",d.doing.at(-1),"now"));
+ const x=el("details",null,"extra");x.append(el("summary",d.positions.length?total(d.positions):"Holding nothing yet"),...split(d.positions,p=>holding(p,d.rules,t.id)));
+ if(d.trades.length)x.append(el("h4","Latest trades","gh"));
+ d.trades.slice(0,3).forEach(x2=>{const m=el("div",null,"line");m.append(el("span",(x2.side=="buy"?"Bought ":"Sold ")+x2.symbol+(x2.price?" at "+price(+x2.price):"")),el("span",when(x2.time),"soft"));x.append(m)});c.append(keepOpen(x,"card"+t.id));
+ return c}));if(key)[...$("cards").querySelectorAll("button,summary")].find(b=>b.dataset.k==key)?.focus()}
+function holding(p,r,id=sel){const box=el("details",null,"hold"),s=full(p),dn=r.sell_if_down_percent,up=r.sell_if_up_percent,top=el("summary"),a=el("div"),z=el("div",null,"end"),m=el("div",null,"mid"),e=el("div",null,"ends"),sy=symbol(s,id);sy.dataset.k="s"+id+p.symbol;
+ a.append(sy,el("div",names[p.symbol.replace("/","")]||"","sub"));z.append(el("div",usd(p.value)),el("div",pct(p.percent),"amt "+tone(p.gain)));top.append(a,z);
+ m.append(el("div",held(p)+". Bought at "+price(p.bought)+(p.now?", now "+price(p.now):"")+". "+(flat(p.gain)?"Level.":(p.gain>0?"Up ":"Down ")+usd(Math.abs(p.gain))+"."),"sub"));
+ if(never(r))m.append(el("div","Held for good. The bot won't sell it.","sub"));else{
+  if(p.high)e.append(el("span","Following. Sells at "+price(floorOf(p,r))),el("span","High "+price(Math.max(p.high,p.now))));else e.append(el("span","Sells at "+price(p.bought*(1-dn/100))),el("span",(r.trail_percent?"Starts following at ":"Sells at ")+price(p.bought*(1+up/100))));
+  m.append(track(p,r),e);if(p.stop)m.append(el("div","Hard stop set at Alpaca: "+price(p.stop),"sub"));const w=el("div",null,"sellrow");w.append(sellButton(p,r,id));m.append(w)}
+ box.append(top,m);return keepOpen(box,id+p.symbol)}
 async function act(path,body,id=sel){try{await call(path,body,id);say();await pulse();await load();return true}catch(x){failed=false;say(x.message)}}
 let failed=false;
 async function load(){if(all)return loadAll();try{const id=sel;if(!id)return;const d=await call("/api/status",null,id);if(id!=sel||all)return;connected=d.connected;connecting=!!d.connecting;if(!connected){show();return}
  Object.assign(names,d.names);const r=rules=d.rules;board=d;if(failed){failed=false;say()}
  $("eq").textContent=usd(d.equity);$("today").textContent=flat(d.today)?"No change today":chg(d.today)+" today";$("today").className=tone(d.today);
  $("since").textContent=d.since?(flat(d.since.change)?", level":", "+chg(d.since.change)+" ("+pct(d.since.change/d.since.start*100)+")")+" since "+day(d.since.date):"";$("since").className=d.since?tone(d.since.change):"";
- doingBox(d,mine());$("vs").replaceChildren(...(d.since?versus(d.equity,d.since.start,d.spy,mine()?.costs,r.total_loss_percent):[]));valueGraph(id);
+ doingBox(d,mine());$("vx").replaceChildren(...(d.since?spyLine(d.equity,d.since.start,d.spy):[]));$("vs").replaceChildren(...(d.since?versus(d.equity,d.since.start,d.spy,mine()?.costs,r.total_loss_percent):[]));valueGraph(id);
  $("state").textContent=d.market_open?"The stock market is open.":"The stock market is closed until "+new Date(d.next_open).toLocaleString([],{weekday:"long",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+". Coins trade any time.";
  $("hs").textContent=d.positions.length?total(d.positions):"";{const t=togetherText(d);$("tg").replaceChildren();if(t){const b=el("button","See which","link");b.onclick=()=>document.querySelector("[data-tab=insights]").click();$("tg").append(t+" ",b)}}if(tab=="insights"&&Date.now()-iat>60000)loadInsights();$("pos").replaceChildren(...(d.positions.length?split(d.positions,p=>holding(p,r)):[el("p","Nothing yet. The bot's buys will show up here.","soft")]));
  $("bn").hidden=never(r);trades=d.trades;paintTrades();soldList(d);
@@ -2727,7 +2732,7 @@ stratSel.onchange=()=>{const s=stratSel.value,n=s==rules.strategy?rules:STRATS[s
 function edited(x){dirty=x;$("rs").disabled=!x;$("ru").hidden=!x;document.querySelector("[data-tab=rules]").textContent=x?"Rules (not saved)":"Rules"}
 $("f").onsubmit=async e=>{e.preventDefault();if(await act("/api/connect",{key:$("k").value,secret:$("s").value,save:$("save").checked}))$("f").reset()};
 $("nc").onclick=()=>{creating=false;again=null;$("nf").reset();say();pills();show()};
-$("toggle").onclick=async()=>{if(mine()?.running)return stopChoices(mine());$("toggle").disabled=true;await act("/api/start",{});buttons()};
+$("toggle").onclick=async()=>{openMenu(false);if(mine()?.running)return stopChoices(mine());$("toggle").disabled=true;await act("/api/start",{});buttons()};
 // ---- stopping, in three strengths
 function stopChoices(t){const d=boards[t.id]||(t.id==sel?board:null),n=d?.positions?.length,go=(path,body)=>async()=>{$("sc").querySelectorAll("button").forEach(b=>b.disabled=true);$("sr").hidden=true;try{await call(path,body,t.id);$("st").close();await pulse();await load()}catch(x){$("sr").textContent=x.message;$("sr").hidden=false;$("sc").querySelectorAll("button").forEach(b=>b.disabled=false)}};
  const ch=(name,about,f,c)=>{const b=el("button",null,"ch"+(c||""));b.append(el("b",name),el("span",about));b.onclick=f;return b},L=[];$("sr").hidden=true;$("sh").textContent=t.name;
@@ -2737,7 +2742,7 @@ function stopChoices(t){const d=boards[t.id]||(t.id==sel?board:null),n=d?.positi
  if(!t.selling)L.push(ch("Sell all and stop",(n==null?"Sells everything it holds":n?(n==1?"Sells its one holding":"Sells all "+n+" holdings"):"It holds nothing now, so it just stops")+(n===0?"":". Coins sell right away. Stocks sell when the market is open, so keep the app running until then")+".",()=>{if(confirm("Sell everything in "+t.name+" and stop it?\n\nSales can't be undone."))go("/api/sellall",{})()}," stop"));
  $("sc").replaceChildren(...L);if(!$("st").open)$("st").showModal()}
 $("sq").onclick=()=>$("st").close();$("st").onclick=e=>{if(e.target==$("st"))$("st").close()};
-function doingBox(d,t){$("dt").replaceChildren(...d.doing.map(x=>el("p",x)));$("db").replaceChildren();const add=(x,path,body)=>{const b=el("button",x,"quiet small");b.onclick=async()=>{b.disabled=true;await act(path,body)};$("db").append(b)};if(t?.running&&t.selling=="you")add("Keep what's left","/api/sellall",{cancel:true});else if(t?.no_buying)add("Resume buying","/api/buying",{on:true})}
+function doingBox(d,t){$("dt").replaceChildren(el("p",d.doing.join(" ")));$("db").replaceChildren();const add=(x,path,body)=>{const b=el("button",x,"quiet small");b.onclick=async()=>{b.disabled=true;await act(path,body)};$("db").append(b)};if(t?.running&&t.selling=="you")add("Keep what's left","/api/sellall",{cancel:true});else if(t?.no_buying)add("Resume buying","/api/buying",{on:true})}
 // ---- the short and long versions of the Rules tab
 const keepView=v=>{try{if(v===undefined)return localStorage.getItem("allrules")=="1";localStorage.setItem("allrules",v?"1":"")}catch(e){return false}};
 function rulesView(full){$("rf").classList.toggle("simple",!full);document.querySelectorAll("#sv button").forEach(b=>b.setAttribute("aria-pressed",!b.dataset.s==full));$("sx").textContent=full?"":"The main choices. Everything else keeps the numbers it has now."}

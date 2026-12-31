@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 44
+# Greg's Stock test bot, version 45
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -14,7 +14,7 @@ Trades by itself with **fake money only**. It is locked to Alpaca's paper tradin
 - **Mac:** the first time, open Terminal and run `python3 ~/tradingbot/app.py`. Then click **Make an app icon** in **Settings** (the menu button in the top-right corner) and use that from then on.
 - **Windows:** double-click `app.py`
 
-The app opens in its own window if you have Chrome, Edge, or Brave. Otherwise it opens in your browser. In Safari, choose File > Add to Dock to give it its own window. Closing the window doesn't stop your tests; **Quit** in the top-right corner does.
+The app opens in its own window if you have Chrome, Edge, or Brave. Otherwise it opens in your browser. In Safari, choose File > Add to Dock to give it its own window. Closing the window doesn't stop your tests; **Quit** does. It is at the bottom of **Settings**, the menu button in the top-right corner.
 
 Name your first test, paste its paper keys, click **Create test**, then **Start bot**.
 
@@ -73,13 +73,13 @@ Each person gets their own copy, so they don't see each other's addresses. The a
 
 **Alerts:** in **Settings**, open **Alert if the bot stops** to connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
 
-**Sell something yourself:** click **Sell** next to it under **Holding now**. It sells all of that holding. When the bot picks, it leaves that symbol alone for the number of days in **Days before buying something again** on the **Rules** tab, which starts at 7. Stocks can only be sold while the market is open. The SPY buy-and-hold test has no Sell button.
+**Sell something yourself:** click it under **Holding now** on Overview to see its details, then click **Sell**. It sells all of that holding. When the bot picks, it leaves that symbol alone for the number of days in **Days before buying something again** on the **Rules** tab, which starts at 7. Stocks can only be sold while the market is open. The SPY buy-and-hold test has no Sell button.
 
-**What it made each day:** the top of the **Recap** tab lists every day with what the test made or lost, its value at the end of the day, and its total since the start. With **All tests** open, the tests are side by side. Days run from midnight to midnight, so coins count at night and on weekends. That's why today's number can differ from the one on Overview, which counts from the last market close. If nothing was saved on a day, because the app was closed, the next row covers it and says since when. You can download the list for a spreadsheet.
+**What it made each day:** the top of the **Daily** page under **Results** lists every day with what the test made or lost, its value at the end of the day, and its total since the start. With **All tests** open, the tests are side by side. Days run from midnight to midnight, so coins count at night and on weekends. That's why today's number can differ from the one on Overview, which counts from the last market close. If nothing was saved on a day, because the app was closed, the next row covers it and says since when. You can download the list for a spreadsheet.
 
 **Recap:** after the market closes at 3 pm Central, each running test gets a plain-English recap of its day: how it did next to SPY, what it bought and sold and why, what moved it most, and anything that went wrong. Before then, the tab shows the day so far. Pick an earlier day from the list.
 
-**Insights:** this tab shows which holdings move together, so you can see if most of the money is really one bet. It also shows what each thing did for 14 days after it was sold, which helps show whether the bot sells too early.
+**Insights:** this page, under **Results**, shows which holdings move together, so you can see if most of the money is really one bet. It also shows what each thing did for 14 days after it was sold, which helps show whether the bot sells too early.
 
 **Total loss limit:** if a test falls 20% below where it started, the bot sells everything in it and stops. Change or turn off the limit on the **Rules** tab. Stocks can only be sold while the market is open, and a fast drop can go past the limit.
 
@@ -135,7 +135,7 @@ Both strategies are simple test rules, not predictions. Things that have been ri
 
 ## Taxes
 
-Paper trading is fake money, so you owe nothing. The **Taxes** tab estimates what the same trades could cost in US income tax if the money were real, for one test or all of them, by year.
+Paper trading is fake money, so you owe nothing. The **Taxes** page under **Results** estimates what the same trades could cost in US income tax if the money were real, for one test or all of them, by year.
 
 - Save your own federal bracket, long-term rate, and state rate. Until then it uses example rates.
 - It uses Alpaca's own record of each trade, and counts the oldest shares as sold first.
