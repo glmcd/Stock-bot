@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 43
+# Greg's Stock test bot, version 44
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -18,7 +18,7 @@ The app opens in its own window if you have Chrome, Edge, or Brave. Otherwise it
 
 Name your first test, paste its paper keys, click **Create test**, then **Start bot**.
 
-Tick **Open when I sign in to this computer** in **Settings** (the menu button in the top-right corner) to have the app start by itself. Tests that were running start again. Tests you stopped stay stopped.
+Turn on **Open when I sign in** in **Settings** (the menu button in the top-right corner) to have the app start by itself. Tests that were running start again. Tests you stopped stay stopped.
 
 While a test runs, the app keeps the computer from sleeping by itself. The screen can turn off and lock. A laptop still sleeps if you close the lid with no monitor connected, choose Sleep, or run out of battery, so keep it plugged in.
 
@@ -66,12 +66,12 @@ Every test has its own paper account, rules, holdings, and results, and they all
 
 1. Make a new Gmail account just for the bot, and turn on 2-Step Verification in it.
 2. Create an app password at myaccount.google.com/apppasswords. It is 16 letters and is different from the account's normal password.
-3. In Settings, enter the Gmail address, the app password, and who to send to. Only add people who want the emails.
+3. In Settings, enter the Gmail address and the app password, then add who to send to. Only add people who want the emails.
 4. Choose what to send: a summary after the market closes, warnings, or every buy and sell. Then click **Send a test email**.
 
 Each person gets their own copy, so they don't see each other's addresses. The app password is saved in `email.json` in this folder, on your computer only. Never share that file or put it on GitHub. To turn emails off, clear the Gmail address and save. The bot can't email while the computer is off or asleep.
 
-**Alerts:** in **Settings**, open **Email me if the bot stops** to connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
+**Alerts:** in **Settings**, open **Alert if the bot stops** to connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
 
 **Sell something yourself:** click **Sell** next to it under **Holding now**. It sells all of that holding. When the bot picks, it leaves that symbol alone for the number of days in **Days before buying something again** on the **Rules** tab, which starts at 7. Stocks can only be sold while the market is open. The SPY buy-and-hold test has no Sell button.
 
