@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "45"
+VERSION = "46"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -1861,7 +1861,9 @@ mail_state = {"sent": None, "error": None, "blocked": False, "retry": 0.0, "trad
 
 def mail_settings():
     saved = read_json(MAIL)
-    return {"from": saved.get("from", ""), "password": saved.get("password", ""), "to": saved.get("to", []),
+    # "tests" is None for every test, now and later, or a list of the chosen ones. Older files list addresses only.
+    people = [p if isinstance(p, dict) else {"email": p, "tests": None} for p in saved.get("to", [])]
+    return {"from": saved.get("from", ""), "password": saved.get("password", ""), "to": people,
             **{kind: saved.get(kind, kind != "trades") for kind in MAIL_KINDS}}
 
 
@@ -1880,8 +1882,13 @@ def set_mail(d):
     old = mail_settings()
     sender = str(d.get("from") or "").strip()
     password = re.sub(r"\s", "", str(d.get("password") or ""))
-    people = list(dict.fromkeys(re.split(r"[\s,;]+", str(d.get("to") or "").strip())))
-    people = [p for p in people if p]
+    known, people = {t.id for t in active()}, []
+    for person in d.get("to") or []:
+        email, chosen = str(person["email"]).strip(), person.get("tests")
+        if chosen is not None:
+            chosen = [t for t in chosen if t in known]
+        if email and email.lower() not in {p["email"].lower() for p in people}:
+            people.append({"email": email, "tests": chosen})
     if not sender:
         password = ""                       # clearing the address turns emails off
     elif not ADDRESS.fullmatch(sender):
@@ -1894,8 +1901,10 @@ def set_mail(d):
             raise ValueError("enter the app password for that Gmail address")
         password = old["password"]
     for person in people:
-        if not ADDRESS.fullmatch(person):
-            raise ValueError(f"{person[:60]} doesn't look like an email address")
+        if not ADDRESS.fullmatch(person["email"]):
+            raise ValueError(f"{person['email'][:60]} doesn't look like an email address")
+        if person["tests"] == []:
+            raise ValueError(f"choose at least one test for {person['email']}, or remove them")
     if len(people) > MOST_PEOPLE:
         raise ValueError(f"the list can have up to {MOST_PEOPLE} people")
     new = {"from": sender, "password": password, "to": people, **{k: d.get(k) is True for k in MAIL_KINDS}}
@@ -1911,16 +1920,22 @@ def set_mail(d):
             mail_news(new)                              # remember where each test is now
 
 
-def send_mail(s, subject, lines):
-    """One separate email per person, so nobody sees the others' addresses."""
+def wants(person, test_id):
+    return person["tests"] is None or test_id in person["tests"]
+
+
+def send_mail(s, letters):
+    """letters: [(address, subject, lines)]. One separate email each, so nobody sees the other addresses."""
+    if not letters:
+        return
     refused = []
     try:
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30, local_hostname="localhost",
                               context=ssl.create_default_context()) as server:
             server.login(s["from"], s["password"])
-            for person in s["to"]:
+            for address, subject, lines in letters:
                 message = EmailMessage()
-                message["Subject"], message["To"] = subject, person
+                message["Subject"], message["To"] = subject, address
                 message["From"] = formataddr((NAME, s["from"]))
                 message["Date"], message["Message-ID"] = formatdate(localtime=True), make_msgid(domain="gmail.com")
                 message.set_content("\n".join(lines) + f"\n\n--\n{NAME}. This is paper trading, so all of the "
@@ -1929,7 +1944,7 @@ def send_mail(s, subject, lines):
                 try:
                     server.send_message(message)
                 except (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError):
-                    refused.append(person)
+                    refused.append(address)
     except smtplib.SMTPAuthenticationError:
         mail_state.update(blocked=True, error="Google didn't accept that Gmail address and app password. "
                                               "Make a new app password and save it here.")
@@ -1939,18 +1954,35 @@ def send_mail(s, subject, lines):
         raise ValueError("couldn't reach Gmail. Check the internet connection and try again") from None
     mail_state.update(sent=time.time(), retry=0.0,
                       error=f"Gmail couldn't send to {', '.join(refused)}." if refused else None)
-    if len(refused) == len(s["to"]):
+    if len(refused) == len(letters):
         raise ValueError(mail_state["error"].rstrip("."))
+
+
+def letters_for(s, subject, news, most=60, end=()):
+    """Give each person only the news from their own tests. news: {test id: lines}"""
+    letters = []
+    for person in s["to"]:
+        lines = [x for test_id, found in news.items() if wants(person, test_id) for x in found]
+        if lines:
+            more = [f"and {len(lines) - most} more"] if len(lines) > most else []
+            letters.append((person["email"], subject(len(lines)), [*lines[:most], *more, *end]))
+    return letters
 
 
 def send_test_mail():
     s = mail_settings()
     if not mail_ready(s):
         raise ValueError("save a Gmail address, its app password, and at least one person first")
+    kinds = ", ".join(name for kind, name in (("daily", "a summary after the market closes"), ("warnings", "warnings"),
+                                              ("trades", "every buy and sell")) if s[kind]) or "nothing yet"
+    letters = []
+    for person in s["to"]:
+        chosen = [t.info.get("name") or "Unnamed test" for t in active() if wants(person, t.id)]
+        about = "all tests" if person["tests"] is None else ", ".join(chosen) or "no tests"
+        letters.append((person["email"], f"Test email from {NAME}",
+                        ["Emails from the bot are working.", "", f"You will get: {kinds}.", f"For: {about}."]))
     with mail_lock:
-        send_mail(s, f"Test email from {NAME}", ["Emails from the bot are working.", "", "You will get: " + (", ".join(
-            name for kind, name in (("daily", "a summary after the market closes"), ("warnings", "warnings"),
-                                    ("trades", "every buy and sell")) if s[kind]) or "nothing yet") + "."])
+        send_mail(s, letters)
 
 
 def cash_change(amount):
@@ -1958,14 +1990,14 @@ def cash_change(amount):
 
 
 def daily_mail(day):
-    """The day's recap for each test, as plain text."""
-    lines = []
+    """The day's recap for each test, as plain text: {test id: lines}"""
+    news = {}
     for test in active():
         if day not in test.files.load_recaps():
             continue
         d = recap(test, day)
         name = {k: f"{k} ({v})" for k, v in d["names"].items()}
-        lines += [test.info.get("name") or "Unnamed test",
+        lines = [test.info.get("name") or "Unnamed test",
                   f"  {cash_change(d['change'])} ({d['percent']:+.1f}%), now at ${d['equity']:,.2f}"]
         if d["spy"] is not None and not d["hold"]:
             lines.append(f"  SPY: {d['spy']:+.1f}%")
@@ -1974,23 +2006,23 @@ def daily_mail(day):
                       for t in trades]
         if not d["bought"] and not d["sold"]:
             lines.append("  No buys or sells.")
-        lines += [f"  Note: {note}" for note in d["notes"]] + [""]
-    return lines
+        news[test.id] = lines + [f"  Note: {note}" for note in d["notes"]] + [""]
+    return news
 
 
 def mail_news(s):
     """Collect what is new since the last email. Things that are turned off count as seen."""
     progress = read_json(MAIL_PROGRESS)
     first, seen = "tests" not in progress, progress.get("tests", {})
-    warnings, trades, newest, waiting = [], [], "", False
+    warnings, trades, newest, waiting = {}, {}, "", False
     for test in active():
         lines, rows = tail(test.files.activity, 10 ** 9), read_trades(test.files.trades)[::-1]
         name = test.info.get("name") or "Unnamed test"
         at = seen.get(test.id) or {"log": len(lines), "trades": len(rows)}
         fresh = {"warnings": [x for x in lines[at["log"]:] if x[19:].strip().startswith(WARNINGS)],
                  "trades": [t for t in rows[at["trades"]:] if t["status"] == "filled" and t["price"]]}
-        warnings += [f"{name}, {x[:16]}: {x[19:].strip()}" for x in fresh["warnings"]]
-        trades += [f"{name}, {t['time'][:16]}: {'Bought' if t['side'] == 'buy' else 'Sold'} "
+        warnings[test.id] = [f"{name}, {x[:16]}: {x[19:].strip()}" for x in fresh["warnings"]]
+        trades[test.id] = [f"{name}, {t['time'][:16]}: {'Bought' if t['side'] == 'buy' else 'Sold'} "
                    f"${float(t['shares']) * float(t['price']):,.2f} of {t['symbol']} at ${float(t['price']):,.6g} "
                    f"({t['reason']})" for t in fresh["trades"]]
         # Nothing new, or not wanted, so move along. Otherwise wait until the email has gone out.
@@ -2007,7 +2039,7 @@ def mail_news(s):
     if day and waiting and time.time() - mail_state["seen"].setdefault(day, time.time()) < 1200:
         day = None
     bot.write_file(MAIL_PROGRESS, json.dumps(progress))
-    return warnings if s["warnings"] else [], trades if s["trades"] else [], day
+    return (any(warnings.values()) and s["warnings"] and warnings, any(trades.values()) and s["trades"] and trades, day)
 
 
 def mail_sent(kind, value=None):
@@ -2029,17 +2061,17 @@ def mail_round():
             return
         warnings, trades, day = mail_news(s)
         if warnings:
-            send_mail(s, "Warning from the bot", [*warnings[:40], "", "Open the app to see more."])
+            send_mail(s, letters_for(s, lambda n: "Warning from the bot", warnings, 40,
+                                     ("", "Open the app to see more.")))
             mail_sent("warnings")
         if trades and time.time() - mail_state["trades"] >= TRADES_EVERY:
-            send_mail(s, f"The bot made {len(trades)} trade{'' if len(trades) == 1 else 's'}",
-                      trades[:60] + ([f"and {len(trades) - 60} more"] if len(trades) > 60 else []))
-            mail_state["trades"] = time.time()
+            letters = letters_for(s, lambda n: f"The bot made {n} trade{'' if n == 1 else 's'}", trades)
+            send_mail(s, letters)
+            mail_state["trades"] = time.time() if letters else 0.0
             mail_sent("trades")
         if day:
-            lines = daily_mail(day)
-            if lines:
-                send_mail(s, f"Daily summary for {datetime.strptime(day, '%Y-%m-%d'):%A, %B %d}", lines)
+            title = f"Daily summary for {datetime.strptime(day, '%Y-%m-%d'):%A, %B %d}"
+            send_mail(s, letters_for(s, lambda n: title, daily_mail(day), 1000))
             mail_sent("daily", day)
 
 
@@ -2337,7 +2369,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 .pick{display:flex;flex:none;background:var(--wash);border-radius:8px;padding:3px}.pick label{position:relative}.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.pick button{background:none;border:0;padding:5px 14px;border-radius:6px;font-size:14px;font-weight:500;color:var(--soft)}.pick button[aria-current]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}#sub{margin-right:auto}.pick span{display:block;padding:5px 13px;border-radius:6px;font-size:14px;color:var(--soft)}.pick input:checked+span{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}.pick input:focus-visible+span{outline:3px solid var(--act)}
 #sp summary{font-size:15px;list-style:none}#sp summary::-webkit-details-marker{display:none}.on-off{display:flex;align-items:center;gap:10px;flex:none;color:var(--soft);font-size:14px;font-weight:400}.on-off.yes{color:var(--up);font-weight:500}.on-off.bad{color:var(--down);font-weight:500}.on-off::after{content:"";width:7px;height:7px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin-right:3px}details[open]>summary .on-off::after{transform:translateY(2px) rotate(225deg)}
 #sp .in{padding:2px 0 20px;font-size:14px}#sp .in p{margin:0 0 8px}#sp .in ol{margin:0 0 16px;padding-left:20px;color:var(--soft)}#sp .in li{margin:4px 0}#sp .in a{color:var(--act)}#vf,#hf{display:grid;gap:16px}#sp form label:not(.sr){font-weight:500}#sp form label .sub{font-weight:400}#sp form label:not(.sr) .sub{display:block;margin-top:4px}#vm,#hs2{min-height:18px}#hs2{margin-top:10px}#vf .btns+#vm{margin-top:-8px}
-#sp #vl{list-style:none;margin:4px 0 0;padding:0}#sp #vl li{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 6px;padding:6px 6px 6px 12px;background:var(--wash);border-radius:6px;overflow-wrap:anywhere}#vl button{flex:none;background:none;border:0;padding:3px 8px;font-size:13px;color:var(--down)}.add{display:flex;gap:8px;margin-bottom:4px}.add input{margin:0!important;min-width:0}.opts{border-bottom:1px solid var(--line)}.opts .sr{min-height:54px;padding:9px 0}.foot{border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--soft)}
+#sp #vl{list-style:none;margin:4px 0 0;padding:0}#sp #vl li{margin:0 0 6px;padding:6px 6px 8px 12px;background:var(--wash);border-radius:6px;overflow-wrap:anywhere}.who{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:500}#sp #vl summary{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:400;color:var(--act)}#sp #vl summary.down{color:var(--down)}#vl summary::after{content:"";width:6px;height:6px;border:solid;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}#vl details[open] summary::after{transform:translateY(1px) rotate(225deg)}#sp #vl .tick{margin:6px 0 0;font-weight:400}#vl button{flex:none;background:none;border:0;padding:3px 8px;font-size:13px;color:var(--down)}.add{display:flex;gap:8px;margin-bottom:4px}.add input{margin:0!important;min-width:0}.opts{border-bottom:1px solid var(--line)}.opts .sr{min-height:54px;padding:9px 0}.foot{border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--soft)}
 @media(prefers-reduced-motion:reduce){#sp input.switch,#sp input.switch::after{transition:none}}
 #nf section{display:grid;gap:16px}#nf h3{margin:0;outline:0}#nf .tick b{font-weight:600}#nf .tick .sub{display:block}#we{color:var(--down);margin:0}
 .rv{border-top:1px solid var(--line);padding-top:10px}.rv .gh{padding:0 0 4px}.rv dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;margin:0;font-size:14px}.rv dt{color:var(--soft)}.rv dd{margin:0;text-align:right;overflow-wrap:anywhere}
@@ -2353,7 +2385,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 <details id="vd" name="settings"><summary class="sr"><span>Emails from the bot<span class="sub">Summaries and warnings, sent to people you list</span></span><span id="vb" class="on-off"></span></summary><div class="in">
 <div id="vh"><p>Use a new Gmail account made just for this, not your main one.</p><ol><li>In that account, turn on 2-Step Verification.</li><li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">Google's app passwords page</a>, type a name, and create one.</li><li>Copy the 16 letters and paste them below.</li></ol></div>
 <form id="vf" autocomplete="off"><label>Send from<input id="v1" type="email" autocomplete="off" spellcheck="false" placeholder="mybot@gmail.com"></label><label>App password<input id="v2" type="password" autocomplete="new-password"><span class="sub">Saved only on this computer, and never shown again.</span></label>
-<div><label for="va">Send to</label><ul id="vl"></ul><div class="add"><input id="va" type="email" autocomplete="off" spellcheck="false" placeholder="name@example.com" aria-describedby="vn"><button type="button" id="vp" class="quiet">Add</button></div><div id="vn" class="sub">Up to 10 people. Only add people who want these.</div></div>
+<div><label for="va">Send to</label><ul id="vl"></ul><div class="add"><input id="va" type="email" autocomplete="off" spellcheck="false" placeholder="name@example.com" aria-describedby="vn"><button type="button" id="vp" class="quiet">Add</button></div><div id="vn" class="sub">Up to 10 people. Click a person's tests to choose which ones they get.</div></div>
 <div class="opts"><label class="sr"><span>Daily summary<span class="sub">After the market closes</span></span><input id="v3" class="switch" type="checkbox"></label><label class="sr"><span>Warnings<span class="sub">Loss limits, and tests that stop with a problem</span></span><input id="v4" class="switch" type="checkbox"></label><label class="sr"><span>Every buy and sell<span class="sub">At most one email every 15 minutes</span></span><input id="v5" class="switch" type="checkbox"></label></div>
 <p id="ve" class="down" role="alert" hidden></p>
 <div class="btns"><button>Save</button><button type="button" id="vt" class="quiet">Send a test email</button></div><div id="vm" class="sub" role="status"></div></form></div></details>
@@ -2760,15 +2792,20 @@ $("rf").onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new For
  try{await call("/api/rules",b);dirty=false;await load();$("rm").textContent=running?"Saved. The bot will use these at its next check.":"Saved."}catch(x){$("rm").textContent=x.message;if(/"(Dollars per buy|Most in one)/.test(x.message)&&$("rf").classList.contains("simple"))rulesView(true)}};
 let vdirty=false,vto=[];$("vf").oninput=e=>{if(e.target!=$("va"))vdirty=true};
 function badge(e,text,kind){e.textContent=text;e.className="on-off"+(kind?" "+kind:"")}
-function people(){$("vl").replaceChildren(...vto.map(p=>{const l=el("li"),b=el("button","Remove");b.type="button";b.setAttribute("aria-label","Remove "+p);b.onclick=()=>{vto=vto.filter(x=>x!=p);vdirty=true;people();$("va").focus()};l.append(el("span",p),b);return l}))}
+const vopen=new Set();let vkey="";
+function people(){const L=live();$("vl").replaceChildren(...vto.map(p=>{const l=el("li"),top=el("div",null,"who"),b=el("button","Remove"),d=el("details"),q=el("summary"),n=p.tests&&L.filter(t=>p.tests.includes(t.id)),name=()=>q.textContent=!p.tests?"All tests":!n.length?"Choose their tests":n.length==1?n[0].name:n.length+" of "+L.length+" tests";
+ b.type="button";b.setAttribute("aria-label","Remove "+p.email);b.onclick=()=>{vto=vto.filter(x=>x!=p);vdirty=true;people();$("va").focus()};top.append(el("span",p.email),b);name();q.setAttribute("aria-label","Tests for "+p.email+": "+q.textContent);if(p.tests&&!n.length)q.className="down";
+ const tick=(text,on,f)=>{const w=el("label",null,"tick"),i=el("input");i.type="checkbox";i.checked=on;i.onchange=()=>{f(i.checked);vdirty=true;const at=[...d.querySelectorAll("input")].indexOf(i);people();$("vl").children[vto.indexOf(p)].querySelectorAll("input")[at]?.focus()};w.append(i,el("span",text));return w};
+ d.append(q,tick("All tests, and any new ones",!p.tests,on=>{p.tests=on?null:L.map(t=>t.id)}),...L.map(t=>tick(t.name,!p.tests||p.tests.includes(t.id),on=>{const now=p.tests||L.map(x=>x.id);p.tests=on?[...now,t.id]:now.filter(x=>x!=t.id)})));
+ d.open=vopen.has(p.email);d.ontoggle=()=>{if(d.isConnected)d.open?vopen.add(p.email):vopen.delete(p.email)};l.append(top,d);return l}))}
 function mailError(t){$("ve").textContent=t||"";$("ve").hidden=!t}
-function addPeople(){mailError();for(const p of $("va").value.split(/[\s,;]+/).filter(Boolean)){if(!/^[^@]+@[^@]+\.[^@.]+$/.test(p)){mailError(p+" doesn't look like an email address.");return false}if(vto.includes(p))continue;if(vto.length>=10){mailError("The list can have up to 10 people.");return false}vto.push(p);vdirty=true}$("va").value="";people();return true}
+function addPeople(){mailError();for(const p of $("va").value.split(/[\s,;]+/).filter(Boolean)){if(!/^[^@]+@[^@]+\.[^@.]+$/.test(p)){mailError(p+" doesn't look like an email address.");return false}if(vto.some(x=>x.email.toLowerCase()==p.toLowerCase()))continue;if(vto.length>=10){mailError("The list can have up to 10 people.");return false}vto.push({email:p,tests:null});vdirty=true}$("va").value="";people();return true}
 $("vp").onclick=()=>{addPeople();$("va").focus()};$("va").onkeydown=e=>{if(e.key=="Enter"){e.preventDefault();addPeople()}};
-function mailBox(m){if(!vdirty&&!$("va").value&&!$("vf").contains(document.activeElement)){$("v1").value=m.from;$("v2").value="";vto=[...m.to];people();$("v3").checked=m.daily;$("v4").checked=m.warnings;$("v5").checked=m.trades}$("v2").placeholder=m.has_password?"Saved. Leave empty to keep it":"16 letters";$("vh").hidden=m.has_password;
+function mailBox(m){if(!vdirty&&!$("va").value&&!$("vf").contains(document.activeElement)){$("v1").value=m.from;$("v2").value="";const k=JSON.stringify([m.to,live().map(t=>[t.id,t.name])]);if(k!=vkey||vto.length!=m.to.length){vkey=k;vto=m.to.map(p=>({...p}));people()}$("v3").checked=m.daily;$("v4").checked=m.warnings;$("v5").checked=m.trades}$("v2").placeholder=m.has_password?"Saved. Leave empty to keep it":"16 letters";$("vh").hidden=m.has_password;
  const on=m.ready&&(m.daily||m.warnings||m.trades),n=m.to.length;badge($("vb"),m.error?"Problem":on?"On":"Off",m.error?"bad":on?"yes":"");
  if($("vf").dataset.busy)return;$("vm").textContent=m.error?m.error:!m.ready?"":!on?"Nothing is turned on, so it won't send anything.":"Sending to "+n+(n==1?" person.":" people.")+(m.sent?" Last email sent "+ago(Date.now()/1000-m.sent)+".":"")}
 async function saveMail(test){if($("vf").dataset.busy||!addPeople())return;$("vf").dataset.busy=1;$("vm").textContent=test?"Sending":"Saving";$("vf").querySelectorAll("button").forEach(b=>b.disabled=true);$("ve").hidden=true;let done="";
- try{if(!test||vdirty)await call("/api/mail",{from:$("v1").value,password:$("v2").value,to:vto.join("\n"),daily:$("v3").checked,warnings:$("v4").checked,trades:$("v5").checked});vdirty=false;$("v2").value="";if(test){await call("/api/mail-test",{});done="Test email sent. If it isn't there in a minute, check the spam folder."}else done=$("v1").value.trim()?"Saved. Send a test email to check it.":"Saved. Emails are off."}catch(x){$("ve").textContent=x.message;$("ve").hidden=false}
+ try{if(!test||vdirty)await call("/api/mail",{from:$("v1").value,password:$("v2").value,to:vto,daily:$("v3").checked,warnings:$("v4").checked,trades:$("v5").checked});vdirty=false;vkey="";$("v2").value="";if(test){await call("/api/mail-test",{});done="Test email sent. If it isn't there in a minute, check the spam folder."}else done=$("v1").value.trim()?"Saved. Send a test email to check it.":"Saved. Emails are off."}catch(x){$("ve").textContent=x.message;$("ve").hidden=false}
  delete $("vf").dataset.busy;$("vf").querySelectorAll("button").forEach(b=>b.disabled=false);await pulse();if(done)$("vm").textContent=done}
 $("vf").onsubmit=e=>{e.preventDefault();document.activeElement.blur();saveMail(false)};$("vt").onclick=()=>saveMail(true);
 let hdirty=false;$("hl").oninput=()=>hdirty=true;

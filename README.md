@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 45
+# Greg's Stock test bot, version 46
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -69,7 +69,7 @@ Every test has its own paper account, rules, holdings, and results, and they all
 3. In Settings, enter the Gmail address and the app password, then add who to send to. Only add people who want the emails.
 4. Choose what to send: a summary after the market closes, warnings, or every buy and sell. Then click **Send a test email**.
 
-Each person gets their own copy, so they don't see each other's addresses. The app password is saved in `email.json` in this folder, on your computer only. Never share that file or put it on GitHub. To turn emails off, clear the Gmail address and save. The bot can't email while the computer is off or asleep.
+Everyone gets news from all tests unless you change it. To send someone only certain tests, click **All tests** under their address, tick the ones they should get, and click **Save**. Each person gets their own copy, so they don't see each other's addresses. The app password is saved in `email.json` in this folder, on your computer only. Never share that file or put it on GitHub. To turn emails off, clear the Gmail address and save. The bot can't email while the computer is off or asleep.
 
 **Alerts:** in **Settings**, open **Alert if the bot stops** to connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
 
