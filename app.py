@@ -38,7 +38,7 @@ import bot
 
 PORT = 8765
 PHONE_PORT = 8766                   # a second, look-only door, used only by the phone view
-VERSION = "49"
+VERSION = "50"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2224,6 +2224,43 @@ def tail(path, count):
     return path.read_text(encoding="utf-8").splitlines()[-count:]
 
 
+hours = {"clock": None, "at": 0.0, "tried": 0.0}
+hours_lock = threading.Lock()
+
+
+def moment_of(stamp):
+    """Alpaca's time as seconds, or None if it didn't send one."""
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() if stamp else None
+
+
+def look_at_hours(api):
+    try:
+        clock = api.clock()
+        found = {"open": bool(clock["is_open"]), "opens": moment_of(clock.get("next_open")),
+                 "closes": moment_of(clock.get("next_close"))}
+        with hours_lock:
+            hours.update(clock=found, at=time.time())
+    except Exception:
+        pass    # without internet the label goes away until the next try
+
+
+def market_hours():
+    """Whether the stock market is open, for the top of the page. Asks Alpaca in the background, so it never waits."""
+    api, now = next((t.api for t in active() if t.api), None), time.time()
+    with hours_lock:
+        known, at = hours["clock"], hours["at"]
+        turn = known and known["closes" if known["open"] else "opens"]
+        over = bool(turn and at < turn <= now)      # it opened or closed since the last look
+        if api and (over or now - at > 60) and now - hours["tried"] > 10:
+            hours["tried"] = now
+            threading.Thread(target=look_at_hours, args=(api,), daemon=True).start()
+    if not api or not known or now - at > 300 or (over and now - turn > 60):
+        return None
+    if over:
+        return {"open": not known["open"], "next": None}
+    return {"open": known["open"], "next": turn and clock_time(datetime.fromtimestamp(turn))}
+
+
 def overview():
     """Every test at a glance. Reads files only, so it works without the internet."""
     with tests_lock:
@@ -2234,7 +2271,7 @@ def overview():
             "online": None if SHARED_BY else {
                 "checked": online["checked"], "error": online["error"],
                 "about": online["about"] if newer and newer is online["newer"] else ""},
-            "loses": bool(newer) and not keeps_features(newer),
+            "loses": bool(newer) and not keeps_features(newer), "market": market_hours(),
             "mail": mail_shown(), "phone": phone_shown(),
             "alert": {"link": read_json(SETTINGS).get("alert") or "", **last_ping}}
 
@@ -2420,6 +2457,7 @@ header{position:relative;display:flex;align-items:center;gap:8px 22px;flex-wrap:
 h1{font-size:16px;font-weight:600;line-height:1.25;margin:0;flex:none}h1 span{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:1px}.tr{display:flex;align-items:center;gap:14px;margin-left:auto;flex:none}.strow{display:flex;align-items:center;gap:16px;width:100%;min-height:42px}
 h2{font-size:18px;font-weight:600;margin:0 0 4px}h3{font-size:16px;font-weight:600;margin:0 0 8px}
 #light{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;flex:1 1 auto;min-width:0}#toggle{margin-left:auto}#toggle.gone{visibility:hidden}#lt{font-weight:600;display:flex;align-items:center;gap:8px}
+#mo{display:flex;align-items:center;gap:0 8px;flex:none;font-size:14px}#mo[hidden]{display:none}#mo b{white-space:nowrap;font-weight:600;border:1px solid currentColor;border-radius:99px;padding:2px 10px;color:var(--soft)}#mo.open b{color:var(--up)}@media(max-width:760px){.strow{flex-wrap:wrap}#mo{order:3;flex:1 0 100%;flex-wrap:wrap;row-gap:4px}}
 #lt::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;flex:none}
 #light.on #lt{color:var(--up)}#light.warn #lt{color:var(--warn)}#light.off #lt{color:var(--down)}
 .soft{color:var(--soft);font-size:14px}.up{color:var(--up)}.down{color:var(--down)}
@@ -2513,7 +2551,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 <div class="top"><div class="wrap"><header><h1>__NAME__<span>Version __VERSION__, __MONEY__</span></h1>
 <div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="link">New test</button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
 <div class="tr"><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-haspopup="dialog" aria-label="Settings" title="Settings"><i></i></button></div>
-<div class="strow"><div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><button id="toggle" hidden></button></div>
+<div class="strow"><div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><div id="mo" title="Coins trade all day, every day" hidden><b></b><span class="soft"></span></div><button id="toggle" hidden></button></div>
 <div id="sp" role="dialog" aria-labelledby="s0" hidden><h2 id="s0">Settings</h2><p id="se" class="down" role="alert" hidden></p>
 <div class="sr"><div id="ah">Appearance</div><div id="lk" class="pick" role="radiogroup" aria-labelledby="ah"><label><input type="radio" name="look" value="light"><span>Light</span></label><label><input type="radio" name="look" value="dark"><span>Dark</span></label><label title="Follows this computer's own setting"><input type="radio" name="look" value="device"><span>Auto</span></label></div></div>
 <label class="sr"><span>Open when I sign in<span class="sub">Tests that were running start again by themselves.</span></span><input id="auto" class="switch" type="checkbox"></label>
@@ -2990,7 +3028,8 @@ function shine(){if(!beat||!tests||updating)return;if(all){const L=live(),n=L.fi
  if(!t.running)light("off","Stopped",t.connecting?"Connecting to Alpaca.":t.stopped=="loss"?"It reached its total loss limit, so it sold everything.":t.stopped=="sold"?"You sold everything in this test.":l);
  else if(t.ok&&t.selling)light("warn","Selling everything","Then it stops. "+l);
  else if(t.ok&&t.paused)light("warn","Paused until tomorrow","It hit its daily loss limit, so it sold everything.");else if(t.ok)light("on",t.no_buying?"Running, buying paused":"Running",l+(beat.awake?" Keeping this computer awake.":""));else light("warn","Not getting through",l+" See Activity on the Overview tab for the reason.")}
-async function pulse(){if(VIEW&&document.hidden)return;try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}if(!VIEW){$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;badge($("hb"),!d.alert.link?"Off":d.alert.error?"Problem":"On",!d.alert.link?"":d.alert.error?"bad":"yes");$("hs2").textContent=!d.alert.link?"":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;mailBox(d.mail);phoneBox(d.phone)}
+function marketLabel(m){const e=$("mo");e.hidden=!m;if(!m)return;const t=m.open?"Stock market open":"Stock market closed",n=m.next?(m.open?"Closes ":"Opens ")+m.next:"";e.className=m.open?"open":"";if(e.firstChild.textContent!=t)e.firstChild.textContent=t;if(e.lastChild.textContent!=n)e.lastChild.textContent=n}
+async function pulse(){if(VIEW&&document.hidden)return;try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};marketLabel(d.market);const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}if(!VIEW){$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;badge($("hb"),!d.alert.link?"Off":d.alert.error?"Problem":"On",!d.alert.link?"":d.alert.error?"bad":"yes");$("hs2").textContent=!d.alert.link?"":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;mailBox(d.mail);phoneBox(d.phone)}
  if(!mine()||mine().ended){const L=live(),m=L.find(t=>t.id==memo())||L[0];const was=sel;sel=m?m.id:null;connected=null;if(sel&&was!==sel)load()}
  buttons();pills();own();showTests();show();shine();cards();if(fresh&&all)load()}catch(e){if(e instanceof TypeError&&updating&&Date.now()-(updating===true?updating=Date.now():updating)<60000){light("warn","Updating","This page will refresh by itself.")}else if(e instanceof TypeError){beat=null;light("off",VIEW?"Can't reach your computer":"App is closed",VIEW?"It may be asleep, or the app is closed. Check that Tailscale is on.":"Your tests are not running. Open it again.")}else if(/out of date/.test(e.message))location.reload();else say(e.message)}}
 // ---- value over time

@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 49
+# Greg's Stock test bot, version 50
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -101,6 +101,8 @@ The phone can only look. It can't buy, sell, stop a test, or change a rule, and 
 **Optional, on the Rules tab:** "Sell everything after the daily loss limit" also pauses the test until the next day. "Buy less of things that swing more" cuts the buy size for jumpy stocks and coins to as little as a quarter.
 
 **Buy your own choices:** click **Buy a stock or coin** on Overview to buy something once. The bot watches it for your up, down, and loss rules.
+
+**Is the market open?** The top of every page says whether the stock market is open or closed, and when that changes next, in your own time. It knows about holidays and days that close early. Coins trade all day, every day. The label goes away if the app can't reach Alpaca.
 
 **Market:** this tab shows live prices that update every 5 seconds. Search any US stock or fund Alpaca trades, or look at the busiest, the biggest gainers and losers, coins, or all stocks page by page. Click the star to build a watchlist, a symbol for its graph, or **Buy** to buy it in one of your tests. Free Alpaca accounts get live stock trades from one exchange (IEX), so prices for small stocks can be out of date.
 
