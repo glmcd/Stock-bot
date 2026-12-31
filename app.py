@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "40"
+VERSION = "41"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -1282,6 +1282,41 @@ def value_graph(test):
     return {"value": thin(value), "spy": thin(spy)}
 
 
+def day_by_day(test):
+    """What a test made on each day, midnight to midnight, from the values saved while it ran."""
+    start = read_json(test.files.start)
+    if not start:
+        return {"days": []}
+    begun, first, last = started_at(test), float(start["equity"]), {}
+    readings = []
+    try:
+        for line in test.files.history.read_text(encoding="utf-8").splitlines():
+            try:
+                when, equity = line.split(",")
+                readings.append((int(when), float(equity)))
+            except ValueError:              # a line cut short by a crash
+                continue
+    except OSError:
+        pass
+    seen, value = test.files.last_check()
+    if value is not None:
+        readings.append((seen, float(value)))
+    if test.equity is not None and test.equity_at:
+        readings.append((test.equity_at, float(test.equity)))
+    for when, equity in sorted(readings):
+        if when >= begun - 60 and equity > 0:
+            last[datetime.fromtimestamp(when).date()] = equity
+    days, before, since = [], first, datetime.fromtimestamp(begun).date()
+    for day, equity in sorted(last.items()):
+        # Nothing was saved on some days, such as when the app was closed. This row then covers them too.
+        gap = (day - since).days > (1 if days else 0)
+        days.append({"day": day.isoformat(), "end": equity, "made": equity - before,
+                     "percent": (equity / before - 1) * 100, "total": equity - first,
+                     "since": since.isoformat() if gap else None})
+        before, since = equity, day
+    return {"days": days[::-1], "today": today()}
+
+
 # ---------- live market ----------
 
 WATCHLIST = bot.HERE / "watchlist.json"
@@ -2142,7 +2177,7 @@ __W2__</section>
 <div id="mv" role="group" aria-label="Which prices to show"><button data-v="busiest">Busiest</button><button data-v="gainers">Gainers</button><button data-v="losers">Losers</button><button data-v="coins">Coins</button><button data-v="mine">Watchlist</button><button data-v="all">All stocks</button></div></div>
 <div id="mi" class="soft" role="status"></div><div id="mt" class="scroll"></div><div id="mp" class="btns" hidden><button id="mb" class="quiet small">Back</button><span id="mn" class="soft"></span><button id="mf" class="quiet small">Next</button></div>
 <p class="soft">Stock prices are live trades from one exchange (IEX), which is what the free Alpaca plan includes. Big stocks trade there constantly. Small ones may not have traded there for a while, so check the "Last trade" time.</p></section>
-<section id="rc" class="block" hidden><div class="rh"><h2 id="rt">Daily recap</h2><label id="rl">Day<select id="rd"></select></label></div><div id="rb"></div></section>
+<section id="rc" class="block" hidden><div id="dy"><h2>What it made each day</h2><div id="ds" class="soft"></div><div id="dl" class="scroll" style="margin-top:10px"></div><div id="dz" class="btns" style="margin:10px 0 36px"></div></div><div class="rh"><h2 id="rt">Daily recap</h2><label id="rl">Day<select id="rd"></select></label></div><div id="rb"></div></section>
 <section id="tax" class="block" hidden><div class="rh"><h2>Taxes</h2><label>Year<select id="xy"></select></label></div>
 <p class="soft" style="margin-top:0;max-width:760px">This is fake money, so you owe nothing. This page estimates what the same trades could cost in US income tax if the money were real.</p>
 <form id="xf" class="xf"><label>Federal tax bracket<select id="x1"><option value="10">10%</option><option value="12">12%</option><option value="22">22%</option><option value="24">24%</option><option value="32">32%</option><option value="35">35%</option><option value="37">37%</option></select></label><label>Rate after holding a year<select id="x2"><option value="0">0%</option><option value="15">15%</option><option value="20">20%</option></select></label><label>State tax, %<input id="x3" type="number" min="0" max="15" step="any"></label><button class="quiet">Save rates</button></form><div id="xm" class="soft" role="status"></div>
@@ -2302,7 +2337,19 @@ function recapCard(t,d){const c=el("div",null,"rp"),p=(...x)=>{const e=el("p");e
  if(d.best||d.worst){c.append(el("h4","What moved it today"));const u=el("ul");for(const [x,a] of [[d.best,"helped most"],[d.worst,"hurt most"]])if(x){const i=el("li");i.append(symbol(x.symbol,t.id)," "+a+", ",el("span",chg(x.today),tone(x.today)),". It's "+(Math.abs(x.percent)<.05?"level":(x.percent>0?"up ":"down ")+Math.abs(x.percent).toFixed(1)+"%")+" since the bot bought it.");u.append(i)}c.append(u)}
  if(d.notes.length){c.append(el("h4","Worth knowing"));const u=el("ul");u.append(...d.notes.map(x=>el("li",x)));c.append(u)}
  if(d.day==d.days[0]&&!d.so_far)c.append(el("p","Stocks open again "+new Date(d.next_open).toLocaleString([],{weekday:"long",hour:"numeric",minute:"2-digit"})+"."+(d.hold?"":" Coins keep trading until then."),"soft"));return c}
-async function loadRecap(){const q=++rseq;rat=Date.now();const L=all?live():tests.filter(t=>t.id==sel);if(!$("rb").childNodes.length)$("rb").append(el("p","Loading.","soft"));
+let dopen=false,dseq=0;
+async function loadDaily(){const q=++dseq,L=all?live():tests.filter(t=>t.id==sel),R=await Promise.all(L.map(async t=>{try{return await call("/api/daily",null,t.id)}catch(e){return{days:[]}}}));if(q!=dseq)return;
+ const D=[...new Set(R.flatMap(d=>d.days.map(x=>x.day)))].sort().reverse(),now=R.find(d=>d.today)?.today,label=x=>new Date(x+"T12:00").toLocaleDateString([],{weekday:"short",month:"short",day:"numeric",year:"numeric"}),made=x=>({t:chg(x.made)+(all?"":" ("+pct(x.percent)+")"),c:tone(x.made),...(x.since?{note:"Since "+new Date(x.since+"T12:00").toLocaleDateString([],{month:"short",day:"numeric"})}:{})}),cut=dopen?D:D.slice(0,7);$("dy").firstChild.textContent=all?"What they made each day":"What it made each day";
+ const bots=L.map((t,i)=>i).filter(i=>!L[i].hold),at=(i,d)=>R[i].days.find(x=>x.day==d),first=d=>({t:label(d),...(d==now?{note:"So far"}:{})});
+ if(all){const sum=d=>bots.reduce((a,i)=>a+(at(i,d)?.made||0),0),few=bots.length>1;table($("dl"),["Day",...L.map(t=>t.name),...(few?["Bots together"]:[])],cut.map(d=>[first(d),...L.map((t,i)=>{const x=at(i,d);return x?made(x):""}),...(few?[{t:chg(sum(d)),c:tone(sum(d))}]:[])]),"Nothing saved yet. Start a test to begin.");
+  $("ds").textContent=D.length?"Each day runs from midnight to midnight, so coins count at night and on weekends."+(few&&L.some(t=>t.hold)?" Bots together leaves out buy and hold SPY, since that's only for comparing.":""):""}
+ else{const d=R[0]?.days||[];table($("dl"),["Day","Made","Ended at","Since the start"],cut.map(k=>{const x=at(0,k);return[first(k),made(x),usd(x.end),{t:chg(x.total),c:tone(x.total)}]}),"Nothing saved yet. Start the bot to begin.");
+  const F=d.filter(x=>x.day!=now),up=F.filter(x=>x.made>=.005).length,dn=F.filter(x=>x.made<=-.005).length,best=F.reduce((a,x)=>!a||x.made>a.made?x:a,null),worst=F.reduce((a,x)=>!a||x.made<a.made?x:a,null);
+  $("ds").textContent=!d.length?"":(F.length>1?"Up "+count(up,"day")+", down "+count(dn,"day")+". Best: "+chg(best.made)+" on "+day(best.day)+". Worst: "+chg(worst.made)+" on "+day(worst.day)+". ":"")+"Each day runs from midnight to midnight, so coins count at night and on weekends."}
+ const B=[];if(D.length>7){const m=el("button",dopen?"Show fewer":"Show all "+D.length+" days","link");m.onclick=()=>{dopen=!dopen;loadDaily()};B.push(m)}if(D.length){const k=el("button","Download for a spreadsheet","quiet small");k.onclick=()=>dailyFile(L,R);B.push(k)}$("dz").replaceChildren(...B)}
+function dailyFile(L,R){const q=x=>'"'+String(x??"").replace(/"/g,'""').replace(/^([=+@-])(?![\d.])/,"'$1")+'"',rows=[["PRACTICE ONLY: fake money"],["Test","Day","Made","Percent","Ended at","Since the start","Covers since"],...L.flatMap((t,i)=>[...R[i].days].reverse().map(x=>[t.name,x.day,x.made.toFixed(2),x.percent.toFixed(2),x.end.toFixed(2),x.total.toFixed(2),x.since||""]))],a=el("a");
+ a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv"}));a.download="practice-daily-results.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+async function loadRecap(){loadDaily();const q=++rseq;rat=Date.now();const L=all?live():tests.filter(t=>t.id==sel);if(!$("rb").childNodes.length)$("rb").append(el("p","Loading.","soft"));
  const R=await Promise.all(L.map(async t=>{try{const d=await call("/api/recap"+(rday?"?day="+rday:""),null,t.id);Object.assign(names,d.names||{});return d}catch(e){return{error:e.message,days:[]}}}));if(q!=rseq)return;
  const D=[...new Set(R.flatMap(d=>d.days))].sort().reverse(),live0=R.find(d=>d.so_far)?.day;$("rl").hidden=!D.length;$("rd").replaceChildren(...D.map((x,i)=>{const o=el("option",new Date(x+"T12:00").toLocaleDateString([],{weekday:"long",month:"short",day:"numeric"})+(x==live0?" (so far)":""));o.value=x;return o}));$("rd").value=rday||D[0]||"";
  $("rb").replaceChildren(...L.map((t,i)=>recapCard(t,R[i])))}
@@ -2336,7 +2383,7 @@ $("xy").onchange=()=>{xyear=$("xy").selectedIndex==0?"":$("xy").value;loadTaxes(
 $("xf").onsubmit=async e=>{e.preventDefault();try{await call("/api/taxrates",{short:$("x1").value,long:$("x2").value,state:$("x3").value});delete $("xf").dataset.edit;$("xm").dataset.ok=1;$("xm").textContent="Saved.";loadTaxes()}catch(x){$("xm").dataset.ok=1;$("xm").textContent=x.message}};
 setInterval(()=>{if(tab=="taxes"&&!creating&&beat&&Date.now()-xat>60000)loadTaxes()},5000);
 function taxReset(){xyear="";$("xb").replaceChildren();if(tab=="taxes")loadTaxes()}
-function recapReset(){taxReset();rday="";$("rb").replaceChildren();if(tab=="recap")loadRecap()}
+function recapReset(){taxReset();rday="";$("rb").replaceChildren();$("dl").replaceChildren();$("dz").replaceChildren();$("ds").textContent="";dopen=false;if(tab=="recap")loadRecap()}
 $("back").onclick=()=>{if(keepEdits())return;edited(false);openMenu(false);tab="overview";chooseAll();scrollTo(0,0);$("sw").focus({preventScroll:true})};
 function chooseAll(){if(keepEdits())return;edited(false);all=true;creating=false;again=null;say();pills();show();shine();load();recapReset()}
 function choose(id){if(id==sel&&!creating&&!all)return;if(id!=sel&&keepEdits())return;creating=all=false;again=null;if(id!=sel){sel=id;memo(id);connected=null;connecting=false;allTrades=false;edited(false);$("rm").textContent=$("em").textContent="";iat=0;for(const i of ["ig","is","it"])$(i).replaceChildren();
@@ -2635,6 +2682,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/export": lambda: export_settings(find(test_id)),
                 "/api/chart": lambda: chart(find(test_id), query["symbol"], query["range"]),
                 "/api/value": lambda: value_graph(find(test_id, ended_ok=True)),
+                "/api/daily": lambda: day_by_day(find(test_id, ended_ok=True)),
                 "/api/recap": lambda: recap(find(test_id, ended_ok=True), query.get("day")),
                 "/api/taxes": lambda: taxes(find(test_id, ended_ok=True), query.get("year")),
                 "/api/market": lambda: market(query.get("view"), query.get("q"), int(query.get("page") or 0)),

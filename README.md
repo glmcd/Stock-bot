@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 40
+# Greg's Stock test bot, version 41
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -65,6 +65,8 @@ Every test has its own paper account, rules, holdings, and results, and they all
 **Alerts:** in **Settings**, open **Email me if the bot stops** to connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
 
 **Sell something yourself:** click **Sell** next to it under **Holding now**. It sells all of that holding. When the bot picks, it leaves that symbol alone for the number of days in **Days before buying something again** on the **Rules** tab, which starts at 7. Stocks can only be sold while the market is open. The SPY buy-and-hold test has no Sell button.
+
+**What it made each day:** the top of the **Recap** tab lists every day with what the test made or lost, its value at the end of the day, and its total since the start. With **All tests** open, the tests are side by side. Days run from midnight to midnight, so coins count at night and on weekends. That's why today's number can differ from the one on Overview, which counts from the last market close. If nothing was saved on a day, because the app was closed, the next row covers it and says since when. You can download the list for a spreadsheet.
 
 **Recap:** after the market closes at 3 pm Central, each running test gets a plain-English recap of its day: how it did next to SPY, what it bought and sold and why, what moved it most, and anything that went wrong. Before then, the tab shows the day so far. Pick an earlier day from the list.
 
