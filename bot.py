@@ -23,7 +23,7 @@ from pathlib import Path
 PAPER_URL = "https://paper-api.alpaca.markets"
 DATA_URL = "https://data.alpaca.markets"   # prices only, nothing can be bought here
 
-VERSION = "48"      # has to match app.py, so the app never updates only one of the two files
+VERSION = "49"      # has to match app.py, so the app never updates only one of the two files
 HERE = Path(__file__).resolve().parent
 
 DEFAULT_RULES = {

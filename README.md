@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 48
+# Greg's Stock test bot, version 49
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 

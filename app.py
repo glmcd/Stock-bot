@@ -38,7 +38,7 @@ import bot
 
 PORT = 8765
 PHONE_PORT = 8766                   # a second, look-only door, used only by the phone view
-VERSION = "48"
+VERSION = "49"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2438,6 +2438,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--act)}
 form.narrow{max-width:440px;display:grid;gap:14px;margin-top:14px}form.narrow button{justify-self:start}
 .value{font-size:52px;font-weight:600;line-height:1.1;letter-spacing:-.02em}
 .hold{border-top:1px solid var(--line)}.hold summary{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:11px 0;font-size:16px;font-weight:400;list-style:none}.hold summary::-webkit-details-marker{display:none}.hold .end{text-align:right;margin-left:auto}.hold summary::after{content:"";flex:none;width:7px;height:7px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin:0 3px}.hold[open] summary::after{transform:translateY(2px) rotate(225deg)}.hold .mid{padding:0 0 16px}.hold .mid .track{margin-top:10px}
+.more{display:flex;align-items:center;gap:10px;width:100%;border-top:1px solid var(--line)!important;padding:11px 0!important;border-radius:0}.more::after{content:"";width:7px;height:7px;border:solid;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}.more.up2::after{transform:translateY(2px) rotate(225deg)}
 .extra summary{font-size:15px;font-weight:500}.extra{margin-top:16px}#vx{margin-top:2px}.now{margin:12px 0 0;font-size:14px}button.calm{border-color:var(--line);color:var(--ink)}.gh{margin:18px 0 6px;font-size:14px;font-weight:600;color:var(--soft)}
 .track{position:relative;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--down),var(--line) var(--zero),var(--up));margin:5px 0 7px}
 .track.follow{background:linear-gradient(90deg,var(--line),var(--up))}.track i{position:absolute;top:-5px;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
@@ -2814,13 +2815,16 @@ const symbol=(s,id)=>{const b=el("button",s,"sym");b.title="Show graph";b.onclic
 function tradeTable(box,list,empty,plain){table(box,["When","Trade","Price","Amount","Why"],list.map(t=>[when(t.time),
  {t:(t.side=="buy"?"Bought ":"Sold ")+t.symbol,note:names[t.symbol.replace("/","")],graph:plain?"":t.symbol},t.price?price(+t.price):"",+(+t.shares).toFixed(6),
  {t:(t.status=="filled"?"":"Order "+t.status+". ")+t.reason[0].toUpperCase()+t.reason.slice(1),wrap:1}]),empty)}
-function paintTrades(){tradeTable($("tr"),allTrades?trades:trades.slice(0,3),running?"No trades yet.":"No trades yet. Start the bot to begin.");
- $("more").hidden=trades.length<=3;$("more").textContent=allTrades?"Show fewer":"Show all "+trades.length}
+function paintHeld(d,r,id){const f=document.activeElement?.dataset?.k;$("pos").replaceChildren(...(d.positions.length?split(d.positions,p=>holding(p,r),id,()=>paintHeld(d,r,id)):[el("p","Nothing yet. The bot's buys will show up here.","soft")]));if(f)[...$("pos").querySelectorAll("button,summary")].find(b=>b.dataset.k==f)?.focus({preventScroll:true})}
+function paintTrades(){tradeTable($("tr"),allTrades?trades:trades.slice(0,FIRST),running?"No trades yet.":"No trades yet. Start the bot to begin.");
+ $("more").hidden=trades.length<=FIRST;$("more").textContent=allTrades?"Show fewer":"Show "+(trades.length-FIRST)+" more trade"+(trades.length-FIRST==1?"":"s");$("more").className="link more"+(allTrades?" up2":"");$("more").setAttribute("aria-expanded",allTrades)}
 $("more").onclick=()=>{allTrades=!allTrades;paintTrades()};
 const never=r=>r.sell_if_down_percent>=100&&r.sell_if_up_percent>=1000;
 const full=p=>p.coin&&p.symbol.endsWith("USD")&&!p.symbol.includes("/")?p.symbol.slice(0,-3)+"/USD":p.symbol;
 const total=P=>{const c=P.filter(p=>p.coin).length,s=P.length-c,w=(n,x)=>n+" "+x+(n==1?"":"s");return[s&&w(s,"stock"),c&&w(c,"coin")].filter(Boolean).join(" and ")+", worth "+usd(P.reduce((a,p)=>a+p.value,0))};
-function split(P,row){const G=[["Stocks",P.filter(p=>!p.coin)],["Coins",P.filter(p=>p.coin)]].filter(([,g])=>g.length);return G.map(([n,g])=>{const b=el("div",null,"grp");if(G.length>1)b.append(el("h4",n,"gh"));b.append(...g.map(row));return b})}
+const FIRST=5,longer=new Set();
+function moreButton(text,open,f){const b=el("button",open?"Show fewer":text,"link more"+(open?" up2":""));b.setAttribute("aria-expanded",open);b.onclick=f;return b}
+function split(P,row,key,again){const G=[["Stocks",P.filter(p=>!p.coin)],["Coins",P.filter(p=>p.coin)]].filter(([,g])=>g.length);return G.map(([n,g])=>{const b=el("div",null,"grp");if(G.length>1)b.append(el("h4",n,"gh"));const k=key+n,open=longer.has(k);b.append(...(open?g:g.slice(0,FIRST)).map(row));if(g.length>FIRST){const m=moreButton("Show "+(g.length-FIRST)+" more "+n.toLowerCase().slice(0,g.length-FIRST==1?-1:undefined),open,()=>{open?longer.delete(k):longer.add(k);again()});m.dataset.k="m"+k;b.append(m)}return b})}
 let buying=null;const heldNow=new Set();
 function againButton(s){const b=el("button","Buy again","quiet small");b.setAttribute("aria-label","Buy "+s+" again");b.onclick=()=>openBuy(s);return b}
 function openBuy(s,kind){buying={s,id:sel,kind};const T=buyers();$("bw").hidden=!kind;$("bx").replaceChildren(...T.map(t=>{const o=el("option",t.name);o.value=t.id;o.selected=t.id==sel;return o}));const amt=()=>{const t=T.find(t=>t.id==(kind?$("bx").value:sel));if(t?.rules)$("ba").value=t.rules.weekly_buy_dollars};$("bx").onchange=amt;$("bt").textContent=kind?"Buy "+s:s?"Buy "+s+" again":"Buy a stock or coin";$("bk").hidden=!!s;$("bs").required=!s;$("bs").value="";$("bi").textContent="Buys once, at the current price. The bot then watches it for your up, down, and total loss rules. It won't sell it just because its trend turns down.";amt();$("be").hidden=true;$("bg").disabled=false;$("bg").textContent="Buy";$("bd").showModal();if(s)$("ba").select();else $("bs").focus()}
@@ -2828,7 +2832,7 @@ $("bn").onclick=()=>openBuy("");$("by").onchange=()=>{$("bs").placeholder=$("by"
 $("bc").onclick=()=>$("bd").close();
 $("bf").onsubmit=async e=>{e.preventDefault();const b=buying;$("bg").disabled=true;$("bg").textContent="Buying";$("be").hidden=true;try{await call("/api/buy",b.s?{symbol:b.s,kind:b.kind,dollars:$("ba").value}:{symbol:$("bs").value,kind:$("by").value,dollars:$("ba").value},b.kind?$("bx").value:b.id);$("bd").close();if(b.kind)$("mi").textContent="Bought "+b.s+". It shows on Overview.";iat=0;await load();if(tab=="insights")loadInsights()}catch(x){$("be").textContent=x.message;$("be").hidden=false}$("bg").disabled=false;$("bg").textContent="Buy"};
 function soldList(d){heldNow.clear();d.positions.forEach(p=>heldNow.add(full(p)));const seen=new Set(),L=[];if(!never(d.rules))for(const t of d.trades)if(t.side=="sell"&&t.status=="filled"&&!seen.has(t.symbol)){seen.add(t.symbol);if(!heldNow.has(t.symbol))L.push(t)}
- $("sb").hidden=!L.length;$("sl").replaceChildren(...L.slice(0,6).map(t=>{const e=el("div",null,"item"),l=el("div"),n=names[t.symbol.replace("/","")];l.append(symbol(t.symbol));if(n)l.append(el("div",n,"sub"));l.append(el("div","Sold at "+price(+t.price)+", "+when(t.time),"sub"));e.append(l,againButton(t.symbol));return e}))}
+ $("sb").hidden=!L.length;$("sl").replaceChildren(...L.slice(0,FIRST).map(t=>{const e=el("div",null,"item"),l=el("div"),n=names[t.symbol.replace("/","")];l.append(symbol(t.symbol));if(n)l.append(el("div",n,"sub"));l.append(el("div","Sold at "+price(+t.price)+", "+when(t.time),"sub"));e.append(l,againButton(t.symbol));return e}))}
 const togetherText=d=>{const g=d.together;return g&&g.percent>=50?g.symbols.length+" of "+d.holding+" holdings move together: "+Math.round(g.percent)+"% of what you hold.":""};
 let iat=0;
 async function loadInsights(){const id=sel;if(!id||all)return;iat=Date.now();try{const d=await call("/api/insights",null,id);if(id!=sel)return;Object.assign(names,d.names);
@@ -2867,7 +2871,7 @@ function cards(){if(!all)return;const f=document.activeElement,key=f&&$("cards")
  if(!d||(!d.connected&&!d.error)){if(d&&!t.connecting){const k=el("button","Enter keys","quiet small");k.style.marginTop="12px";k.onclick=()=>choose(t.id);c.append(k)}return c}
  if(!d.connected)return c;
  if(d.doing?.length)c.append(el("p",d.doing.at(-1),"now"));
- const x=el("details",null,"extra");x.append(el("summary",d.positions.length?total(d.positions):"Holding nothing yet"),...split(d.positions,p=>holding(p,d.rules,t.id)));
+ const x=el("details",null,"extra");x.append(el("summary",d.positions.length?total(d.positions):"Holding nothing yet"),...split(d.positions,p=>holding(p,d.rules,t.id),t.id,cards));
  if(d.trades.length)x.append(el("h4","Latest trades","gh"));
  d.trades.slice(0,3).forEach(x2=>{const m=el("div",null,"line");m.append(el("span",(x2.side=="buy"?"Bought ":"Sold ")+x2.symbol+(x2.price?" at "+price(+x2.price):"")),el("span",when(x2.time),"soft"));x.append(m)});c.append(keepOpen(x,"card"+t.id));
  return c}));if(key)[...$("cards").querySelectorAll("button,summary")].find(b=>b.dataset.k==key)?.focus()}
@@ -2886,7 +2890,7 @@ async function load(){if(all)return loadAll();try{const id=sel;if(!id)return;con
  $("since").textContent=d.since?(flat(d.since.change)?", level":", "+chg(d.since.change)+" ("+pct(d.since.change/d.since.start*100)+")")+" since "+day(d.since.date):"";$("since").className=d.since?tone(d.since.change):"";
  doingBox(d,mine());$("vx").replaceChildren(...(d.since?spyLine(d.equity,d.since.start,d.spy):[]));$("vs").replaceChildren(...(d.since?versus(d.equity,d.since.start,d.spy,mine()?.costs,r.total_loss_percent):[]));valueGraph(id);
  $("state").textContent=d.market_open?"The stock market is open.":"The stock market is closed until "+new Date(d.next_open).toLocaleString([],{weekday:"long",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+". Coins trade any time.";
- $("hs").textContent=d.positions.length?total(d.positions):"";{const t=togetherText(d);$("tg").replaceChildren();if(t){const b=el("button","See which","link");b.onclick=()=>document.querySelector("[data-tab=insights]").click();$("tg").append(t+" ",b)}}if(tab=="insights"&&Date.now()-iat>60000)loadInsights();$("pos").replaceChildren(...(d.positions.length?split(d.positions,p=>holding(p,r)):[el("p","Nothing yet. The bot's buys will show up here.","soft")]));
+ $("hs").textContent=d.positions.length?total(d.positions):"";{const t=togetherText(d);$("tg").replaceChildren();if(t){const b=el("button","See which","link");b.onclick=()=>document.querySelector("[data-tab=insights]").click();$("tg").append(t+" ",b)}}if(tab=="insights"&&Date.now()-iat>60000)loadInsights();paintHeld(d,r,id);
  $("bn").hidden=never(r);trades=d.trades;paintTrades();soldList(d);
  $("log").replaceChildren(...d.log.map(x=>{const e=el("div");e.append(el("span",when(x.slice(0,19))),el("div",x.slice(19).trim()));e.lastChild.style.cssText="display:block;padding:0;border:0";return e}));
  $("mbot").checked=r.auto_pick&&!r.also_mine;$("mboth").checked=r.auto_pick&&r.also_mine;$("mme").checked=!r.auto_pick;$("list").hidden=r.auto_pick&&!r.also_mine;
