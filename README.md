@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 47
+# Greg's Stock test bot, version 48
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -70,6 +70,15 @@ Every test has its own paper account, rules, holdings, and results, and they all
 4. Choose what to send: a summary after the market closes, warnings, or every buy and sell. Then click **Send a test email**.
 
 Everyone gets news from all tests unless you change it. To send someone only certain tests, click **All tests** under their address, tick the ones they should get, and click **Save**. Each person gets their own copy, so they don't see each other's addresses. The app password is saved in `email.json` in this folder, on your computer only. Never share that file or put it on GitHub. To turn emails off, clear the Gmail address and save. The bot can't email while the computer is off or asleep.
+
+**See it on your phone:** in **Settings**, open **See it on your phone**. It uses Tailscale, which is free for personal use.
+
+1. Install Tailscale on the computer from tailscale.com/download, open it, and sign in.
+2. Install the Tailscale app on your phone, and sign in with the same account.
+3. In the app's Settings, click **Turn on**. The first time, Tailscale may ask you to approve it on its page. Do that, then click **Turn on** again.
+4. Open the address it shows on your phone.
+
+The phone can only look. It can't buy, sell, stop a test, or change a rule, and it doesn't show your keys, email list, or alert link. Only your own Tailscale account can open it. The computer has to be on, with the app open. If you lose your phone, remove it on Tailscale's website, or click **Turn off**.
 
 **Alerts:** in **Settings**, open **Alert if the bot stops** to connect Healthchecks.io, a free service that emails you if the app goes quiet for about 15 minutes. Quitting the app on purpose also triggers it.
 

@@ -17,6 +17,7 @@ import shlex
 import shutil
 import smtplib
 import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -36,7 +37,8 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "47"
+PHONE_PORT = 8766                   # a second, look-only door, used only by the phone view
+VERSION = "48"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2086,6 +2088,134 @@ def keep_mailing():
         time.sleep(60)
 
 
+# ---------- seeing it on a phone ----------
+#
+# Tailscale makes a private, encrypted connection between the person's own devices. It passes
+# requests from their phone to PHONE_PORT, which can only look: PhoneHandler refuses every change,
+# and only answers the Tailscale account that turned this on. Nothing is opened to the internet.
+
+PHONE_TOKEN = secrets.token_urlsafe(24)
+phone_server = None
+phone_lock = threading.Lock()
+
+
+def tailscale_program():
+    places = [shutil.which("tailscale")]
+    if sys.platform == "darwin":
+        places = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", *places,
+                  "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"]
+    elif sys.platform == "win32":
+        places.append(str(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe"))
+    return next((p for p in places if p and Path(p).exists()), None)
+
+
+def tailscale(*args, seconds=20):
+    """Run one Tailscale command. Returns (worked, what it printed)."""
+    program = tailscale_program()
+    if program is None:
+        raise ValueError("Tailscale isn't on this computer yet. Do step 1 first")
+    try:
+        done = subprocess.run([program, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=seconds, env={**os.environ, "TAILSCALE_BE_CLI": "1"})
+        return done.returncode == 0, done.stdout.decode(errors="replace")
+    except subprocess.TimeoutExpired as e:      # it waits when it wants something approved on a web page
+        return False, (e.stdout or b"").decode(errors="replace")
+    except OSError:
+        raise ValueError("Tailscale couldn't be started. Open it on this computer and try again") from None
+
+
+def tailscale_json(*args):
+    _, text = tailscale(*args)
+    try:
+        return json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except ValueError:
+        return {}
+
+
+def phone_settings():
+    saved = read_json(SETTINGS).get("phone")
+    return saved if isinstance(saved, dict) and saved.get("host") and saved.get("login") else None
+
+
+def start_phone_server():
+    global phone_server
+    with phone_lock:
+        if phone_server is None:
+            phone_server = Server(("127.0.0.1", PHONE_PORT), PhoneHandler)
+            threading.Thread(target=phone_server.serve_forever, daemon=True).start()
+
+
+def stop_phone_server():
+    global phone_server
+    with phone_lock:
+        if phone_server:
+            phone_server.shutdown()
+            phone_server.server_close()
+            phone_server = None
+
+
+def shared_now(host):
+    """What Tailscale passes along at this address, or None."""
+    site = (tailscale_json("serve", "status", "--json").get("Web") or {}).get(f"{host}:443") or {}
+    return [h.get("Proxy") for h in (site.get("Handlers") or {}).values()] or None
+
+
+def set_phone(on):
+    ours = f"http://127.0.0.1:{PHONE_PORT}"
+    if not on:
+        saved = phone_settings()
+        save_setting("phone", None)
+        stop_phone_server()
+        try:
+            if saved and shared_now(saved["host"]) == [ours]:
+                tailscale("serve", "--https=443", "off")
+        except ValueError:
+            pass                            # Tailscale is gone or closed. The door itself is already shut
+        return {"ok": True}
+    status = tailscale_json("status", "--json")
+    me = status.get("Self") or {}
+    host = str(me.get("DNSName") or "").rstrip(".").lower()
+    login = ((status.get("User") or {}).get(str(me.get("UserID"))) or {}).get("LoginName")
+    if status.get("BackendState") != "Running" or not login:
+        raise ValueError("Tailscale is on this computer, but it isn't connected. Open it, sign in, and try again")
+    if not host.endswith(".ts.net"):
+        raise ValueError("Tailscale hasn't given this computer a name. Turn on MagicDNS in Tailscale's DNS settings")
+    now = shared_now(host)
+    if now not in (None, [ours]):
+        raise ValueError("Tailscale is already sharing something else from this computer, so this was left alone")
+    try:
+        start_phone_server()
+    except OSError:
+        raise ValueError(f"another program is using port {PHONE_PORT}") from None
+    _, text = tailscale("serve", "--bg", "--yes", "--https=443", ours, seconds=25)
+    if shared_now(host) != [ours]:
+        stop_phone_server()
+        link = re.search(r"https://login\.tailscale\.com/[A-Za-z0-9/?=&._%-]+", text)
+        if link:                            # the first time, Tailscale asks for a yes on its own page
+            return {"approve": link[0]}
+        raise ValueError("Tailscale didn't accept it. Make sure it is up to date and connected, then try again")
+    save_setting("phone", {"host": host, "login": login})
+    return {"ok": True}
+
+
+def phone_shown():
+    saved = phone_settings()
+    return {"address": f"https://{saved['host']}" if saved else None, "working": phone_server is not None,
+            "installed": tailscale_program() is not None}
+
+
+def phone_icon():
+    """A small picture for the phone's home screen: three rising bars."""
+    size, blue, white = 180, b"\x2b\x4a\xcb", b"\xff\xff\xff"
+    rows = b"".join(b"\0" + b"".join(white if any(x <= col < x + 26 and top <= row < 140 for x, top in (
+        (39, 100), (77, 72), (115, 42))) else blue for col in range(size)) for row in range(size))
+
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + part(b"IDAT", zlib.compress(rows, 9)) + part(b"IEND", b""))
+
+
 # ---------- what the page shows ----------
 
 def tail(path, count):
@@ -2105,7 +2235,7 @@ def overview():
                 "checked": online["checked"], "error": online["error"],
                 "about": online["about"] if newer and newer is online["newer"] else ""},
             "loses": bool(newer) and not keeps_features(newer),
-            "mail": mail_shown(),
+            "mail": mail_shown(), "phone": phone_shown(),
             "alert": {"link": read_json(SETTINGS).get("alert") or "", **last_ping}}
 
 
@@ -2276,7 +2406,7 @@ def status(test):
 
 PAGE = r"""<!DOCTYPE html>
 <html lang="en" data-look="__LOOK__"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">__HEAD__
 <title>__NAME__</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--wash:#eef2f8;--ink:#17233b;--soft:#56637b;--line:#d8dfe9;--edge:#8391a8;--act:#2b4acb;--on:#fff;--up:#0a7450;--down:#b2301f;--warn:#8a5200}
@@ -2336,7 +2466,7 @@ summary{cursor:pointer;font-size:18px;font-weight:600}#log{margin-top:8px}#log d
 #bar{position:relative;display:flex;gap:14px;align-items:center;flex:1 1 0;min-width:0}@media(max-width:760px){header h1{flex:1 1 auto}#bar{order:3;flex:1 0 100%}.strow{order:4}}
 #sw{display:flex;align-items:center;gap:10px;min-width:0;max-width:300px;background:var(--bg);color:var(--ink);border-color:var(--edge);padding:7px 14px}#sw .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sw::after{content:"";width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);flex:none;margin-left:4px}#sw[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
-#add-test,#back,#toggle{white-space:nowrap}#toggle{padding:7px 16px;font-size:15px}.first{display:flex;justify-content:flex-end;align-items:flex-start;gap:20px;margin-bottom:24px}.first .do{flex:1 1 auto;margin:0 auto 0 0}#back{flex:none}@media(max-width:640px){.first:has(.do:not([hidden])){flex-direction:column-reverse;align-items:flex-end;gap:12px}.first .do{width:100%;max-width:none}}#back::before{content:"";display:inline-block;width:7px;height:7px;border:solid;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(45deg);margin-right:8px}
+#add-test,#back,#toggle{white-space:nowrap}#toggle{padding:7px 16px;font-size:15px}.first{display:flex;justify-content:flex-end;align-items:flex-start;gap:20px;margin-bottom:24px}.first .do{flex:1 1 auto;margin:0 auto 0 0}#back{flex:none}@media(max-width:640px){.first{flex-direction:column-reverse;align-items:flex-end;gap:12px}.first .do{width:100%;max-width:none}}#back::before{content:"";display:inline-block;width:7px;height:7px;border:solid;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(45deg);margin-right:8px}
 #pills{position:absolute;z-index:5;top:100%;left:0;width:min(380px,calc(100vw - 40px));margin-top:6px;max-height:min(60vh,460px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:6px}
 #pills button{display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:9px 12px;border:0;background:none;color:var(--ink);font-weight:500;text-align:left}#pills button:hover{background:var(--wash)}#pills .nm{overflow-wrap:anywhere}
 #pills button[aria-current]{background:var(--wash);font-weight:600}#pills #all-tests{border-bottom:1px solid var(--line);border-radius:6px 6px 0 0;margin-bottom:4px}
@@ -2366,7 +2496,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 #sp{position:absolute;z-index:7;right:0;width:min(400px,100%);max-height:calc(100vh - 90px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(12,20,38,.24);padding:18px 20px 14px;font-size:15px;line-height:1.4}
 #sp h2{font-size:18px;margin:0 0 6px}#sp #se{margin:0 0 8px;font-size:14px}.sr{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:60px;padding:11px 0;border-top:1px solid var(--line);font-weight:500}.sr .sub{display:block;font-weight:400;margin-top:1px}label.sr{cursor:pointer}#sp h2+p+.sr{border-top:0}
 #sp input.switch{appearance:none;flex:none;position:relative;width:42px;height:24px;margin:0;border-radius:12px;background:var(--edge);cursor:pointer;transition:background .15s}#sp input.switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--bg);transition:transform .15s}#sp input.switch:checked{background:var(--act)}#sp input.switch:checked::after{transform:translateX(18px)}
-.pick{display:flex;flex:none;background:var(--wash);border-radius:8px;padding:3px}.pick label{position:relative}.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.pick button{background:none;border:0;padding:5px 14px;border-radius:6px;font-size:14px;font-weight:500;color:var(--soft)}.pick button[aria-current]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}#sub{margin-right:auto}.pick span{display:block;padding:5px 13px;border-radius:6px;font-size:14px;color:var(--soft)}.pick input:checked+span{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}.pick input:focus-visible+span{outline:3px solid var(--act)}
+.pick{display:flex;flex:none;background:var(--wash);border-radius:8px;padding:3px}.pick label{position:relative}.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.pick button{background:none;border:0;padding:5px 14px;border-radius:6px;font-size:14px;font-weight:500;color:var(--soft)}.pick button[aria-current]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}#sub{margin-right:auto;align-self:flex-start}.pick span{display:block;padding:5px 13px;border-radius:6px;font-size:14px;color:var(--soft)}.pick input:checked+span{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(12,20,38,.2)}.pick input:focus-visible+span{outline:3px solid var(--act)}
 #sp summary{font-size:15px;list-style:none}#sp summary::-webkit-details-marker{display:none}.on-off{display:flex;align-items:center;gap:10px;flex:none;color:var(--soft);font-size:14px;font-weight:400}.on-off.yes{color:var(--up);font-weight:500}.on-off.bad{color:var(--down);font-weight:500}.on-off::after{content:"";width:7px;height:7px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);margin-right:3px}details[open]>summary .on-off::after{transform:translateY(2px) rotate(225deg)}
 #sp .in{padding:2px 0 20px;font-size:14px}#sp .in p{margin:0 0 8px}#sp .in ol{margin:0 0 16px;padding-left:20px;color:var(--soft)}#sp .in li{margin:4px 0}#sp .in a{color:var(--act)}#vf,#hf{display:grid;gap:16px}#sp form label:not(.sr){font-weight:500}#sp form label .sub{font-weight:400}#sp form label:not(.sr) .sub{display:block;margin-top:4px}#vm,#hs2{min-height:18px}#hs2{margin-top:10px}#vf .btns+#vm{margin-top:-8px}
 #sp #vl{list-style:none;margin:4px 0 0;padding:0}#sp #vl li{margin:0 0 6px;padding:6px 6px 8px 12px;background:var(--wash);border-radius:6px;overflow-wrap:anywhere}.who{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:500}#sp #vl summary{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:400;color:var(--act)}#sp #vl summary.down{color:var(--down)}#vl summary::after{content:"";width:6px;height:6px;border:solid;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}#vl details[open] summary::after{transform:translateY(1px) rotate(225deg)}#sp #vl .tick{margin:6px 0 0;font-weight:400}#vl button{flex:none;background:none;border:0;padding:3px 8px;font-size:13px;color:var(--down)}.add{display:flex;gap:8px;margin-bottom:4px}.add input{margin:0!important;min-width:0}.opts{border-bottom:1px solid var(--line)}.opts .sr{min-height:54px;padding:9px 0}.foot{border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--soft)}
@@ -2375,8 +2505,11 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 .rv{border-top:1px solid var(--line);padding-top:10px}.rv .gh{padding:0 0 4px}.rv dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;margin:0;font-size:14px}.rv dt{color:var(--soft)}.rv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #td{background:var(--wash);border-radius:8px;padding:18px;margin-top:14px}
 @media(max-width:640px){.value{font-size:42px}.grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr 1fr}#log div{grid-template-columns:1fr;gap:0}}
-</style></head><body>
-<div class="top"><div class="wrap"><header><h1>__NAME__<span>Version __VERSION__, fake money</span></h1>
+.addr{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--wash);border-radius:6px;padding:8px 8px 8px 12px;margin:0 0 10px;overflow-wrap:anywhere;font-weight:500}
+.view .tr,.view #add-test,.view #toggle,.view #new,.view #login,.view #bn,.view #sb,.view .sellrow,.view #db,.view .calm,.view #xf,.view #mine,.view #it button.quiet,.view #tt [aria-label^="Run "],.view #cards .extra+button,.view #mt td:last-child,.view #mt th:last-child,.view #mt td:first-child,.view #mt th:first-child,.view [data-panel=rules]>:not(.told){display:none!important}
+@media(max-width:640px){#mt td:nth-child(5),#mt th:nth-child(5){display:none}.tc{padding:0;border:0}#cards{gap:28px 0}.tc+.tc{border-top:1px solid var(--line);padding-top:24px}}.view .told{margin-top:0!important}.view nav{gap:20px}
+</style></head><body__BODY__>
+<div class="top"><div class="wrap"><header><h1>__NAME__<span>Version __VERSION__, __MONEY__</span></h1>
 <div id="bar" hidden><button id="sw" aria-expanded="false" aria-controls="pills"></button><button id="add-test" class="link">New test</button><div id="pills" role="group" aria-label="Your tests" hidden></div></div>
 <div class="tr"><div id="uw"><button id="ub" class="quiet small" aria-expanded="false" aria-controls="nv">Update</button><div id="nv" hidden><div id="nt"></div><div id="nw" class="soft"></div><p id="ne" class="down" role="alert" hidden></p><div class="btns"><button id="nb" class="small" hidden>Update now</button><button id="nu" class="quiet small">Check GitHub now</button></div></div></div><button id="hm" class="quiet" aria-expanded="false" aria-controls="sp" aria-haspopup="dialog" aria-label="Settings" title="Settings"><i></i></button></div>
 <div class="strow"><div id="light" class="off"><div id="lt">Checking</div><div id="ls" class="soft"></div></div><button id="toggle" hidden></button></div>
@@ -2394,6 +2527,11 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 <p>A free outside service, Healthchecks.io, waits for a signal from this app every 5 minutes. If the signals stop, because the computer slept, lost internet, or the app closed, it emails you. The signal holds no account details.</p>
 <ol><li>Sign up at <a href="https://healthchecks.io" target="_blank" rel="noopener noreferrer">healthchecks.io</a> and create a check.</li><li>Set its Period to 5 minutes and its Grace Time to 10 minutes.</li><li>Copy its ping link and paste it here.</li></ol>
 <form id="hf"><label>Ping link<input id="hl" placeholder="https://hc-ping.com/" autocomplete="off" spellcheck="false"></label><div class="btns"><button>Save</button></div></form><div id="hs2" class="sub" role="status"></div></div></details>
+<details id="fd" name="settings"><summary class="sr"><span>See it on your phone<span class="sub">From anywhere. It can look, but not change anything</span></span><span id="fb" class="on-off"></span></summary><div class="in">
+<div id="fs"><p>This uses Tailscale, a private connection between your own devices. Nobody else can open it.</p><ol><li><a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Get Tailscale</a> on this computer, open it, and sign in.</li><li>Get the Tailscale app on your phone, and sign in with the <b>same account</b>.</li><li>Click Turn on.</li></ol></div>
+<div id="fa" hidden><div class="addr"><span id="ff"></span><button type="button" id="fc" class="quiet small">Copy</button></div><p>Open this address on your phone, with Tailscale turned on there. To keep it as an icon, use Share, then Add to Home Screen.</p><p class="soft" style="font-size:14px">This computer has to be on, with this app open.</p></div>
+<p id="fk" hidden>Tailscale needs your OK the first time. <a id="fl" target="_blank" rel="noopener noreferrer">Approve it on Tailscale's page</a>, then click Turn on again.</p><p id="fe" class="down" role="alert" hidden></p>
+<button type="button" id="ft">Turn on</button></div></details>
 <div id="iconbox" class="sr"><div>App icon<div id="im" class="sub" role="status">Opens the app from your Dock</div></div><button id="icon" class="quiet small">Make icon</button></div>
 <div class="sr"><div>Quit the app<span class="sub">Tests stop until you open it again</span></div><button id="quit" class="stop small">Quit</button></div>
 <div class="foot">Version __VERSION____SHARED__</div></div></header>
@@ -2459,7 +2597,7 @@ __W2__</section>
 <form id="rf">__RULES__<div id="ra" role="status"></div><button id="rs" disabled>Save rules</button> <button type="button" id="ru" class="quiet" hidden>Undo changes</button> <span id="rm" class="soft" role="status"></span></form>
 <section class="block" id="ob" style="margin-top:32px"><h3>Original settings</h3><p id="ot" class="soft" style="margin-top:0"></p><button id="og" class="quiet">Revert to original settings</button></section>
 <section class="block" style="margin-top:32px"><h3>Share these settings</h3><p class="soft" style="margin-top:0">Saves this test's settings as a file. Anyone with this version of the app can load it when they create a new test, using their own keys. The file never includes your keys, account details, holdings, or trades.</p><button id="ex" class="quiet">Export settings</button> <span id="em" class="soft" role="status"></span></section>
-<section class="block" style="margin-top:32px"><h3>What the bot does with these rules</h3><div id="rules"></div></section></div>
+<section class="block told" style="margin-top:32px"><h3>What the bot does with these rules</h3><div id="rules"></div></section></div>
 
 <div data-panel="tests" hidden><section class="block"><h2>Your tests</h2><div class="scroll" id="tt"></div>
 <div id="td" hidden><h3 id="tn"></h3><p id="tr2" class="soft"></p><div class="scroll" id="tx"></div></div></section>
@@ -2474,7 +2612,7 @@ __W2__</section>
 <div id="gr" role="group" aria-label="Time range"><button data-r="day">Day</button><button data-r="week">Week</button><button data-r="month">Month</button><button data-r="year">Year</button></div>
 <div id="gsum"></div><div id="gc"></div><div id="gk" class="soft"></div></dialog>
 <script>
-const T="__TOKEN__",$=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const VIEW=__VIEW__,T="__TOKEN__",$=i=>document.getElementById(i),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
 let running=false,dirty=false,rules={},connected=null,connecting=false,tab="overview",allTrades=false,trades=[],beat=null,tests=null,picked=null,detail=null,sel=null,creating=false,all=false,gid=null,again=null;
 const live=()=>(tests||[]).filter(t=>!t.ended),mine=()=>(tests||[]).find(t=>t.id==sel);
 const memo=v=>{try{if(v===undefined)return localStorage.getItem("test");localStorage.setItem("test",v)}catch(e){return null}};
@@ -2484,8 +2622,8 @@ const price=n=>n.toLocaleString("en-US",{style:"currency",currency:"USD",maximum
 const flat=n=>Math.abs(n)<.005,chg=n=>(flat(n)?"":n>0?"+":"-")+usd(Math.abs(n)),pct=n=>(Math.abs(n)<.05?"":n>0?"+":"-")+Math.abs(n).toFixed(1)+"%",tone=n=>flat(n)?"":n>0?"up":"down";
 const day=s=>s?new Date(s+"T12:00").toLocaleDateString([],{month:"short",day:"numeric",year:"numeric"}):"";
 const when=s=>{const d=new Date(s.replace(" ","T"));return isNaN(d)?s:d.toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})};
-async function call(path,body,id=sel){const r=await fetch(path+(path.includes("?")?"&":"?")+"t="+encodeURIComponent(id||""),{method:body?"POST":"GET",headers:{"X-Token":T,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
- const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+async function call(path,body,id=sel){if(VIEW&&body)throw Error("The phone view can only look.");const r=await fetch(path+(path.includes("?")?"&":"?")+"t="+encodeURIComponent(id||""),{method:body?"POST":"GET",headers:{"X-Token":T,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+ const d=await r.json().catch(()=>{throw new TypeError("no answer")});if(!r.ok)throw Error(d.error);return d}
 function say(t){const o=!$("sp").hidden,m=$(o?"se":"msg");if(!o||!t)$("se").hidden=$("msg").hidden=true;m.textContent=t||"";m.hidden=!t}
 const RESULTS=["recap","insights","taxes"];let lastResult="recap";
 function show(){if(!tests)return;const any=live().length,make=creating||!any,own=tab!="tests"&&tab!="recap"&&tab!="market"&&tab!="taxes";$("tax").hidden=make||tab!="taxes";$("mk").hidden=make||tab!="market";$("rc").hidden=make||tab!="recap";const grid=all&&!make&&tab=="overview";
@@ -2756,7 +2894,7 @@ async function load(){if(all)return loadAll();try{const id=sel;if(!id)return;con
  $("syms").replaceChildren(...r.symbols.map(x=>{const e=el("div",null,"item"),l=el("div"),n=names[x.replace("/","")],k=el("button","Remove","quiet small");l.append(symbol(x));if(n)l.append(el("div",n,"sub"));k.setAttribute("aria-label","Remove "+x);k.onclick=()=>act("/api/remove",{symbol:x});e.append(l,k);return e}));
  if(!r.symbols.length)$("syms").append(el("p","Nothing yet. Add a stock or coin below.","soft"));
  $("rules").textContent=never(r)&&!r.auto_pick?"It buys "+usd(r.weekly_buy_dollars)+" of "+r.symbols.join(", ")+" once and holds it. It never sells.":(r.auto_pick&&r.strategy=="dip"?`Every 15 minutes while the market is open, it scans the 100 busiest US stocks. It buys ${usd(r.weekly_buy_dollars)} of the ones that are down ${r.dip_percent}% or more today but still above their 50-day average, biggest drop first.${riskText(r)} It sells anything it has held for ${r.hold_days} trading days. ${r.auto_wait_days?"After selling something, it leaves it alone for "+r.auto_wait_days+(r.auto_wait_days==1?" day.":" days."):"After selling something, it can buy it again at the next scan."}${r.also_mine&&r.symbols.length?" It also buys "+usd(r.weekly_buy_dollars)+" of each thing on your list once a week: "+r.symbols.join(", ")+".":""}`:r.auto_pick?`Every hour it scans the 100 busiest US stocks (while the market is open) and Alpaca's coins. It buys ${usd(r.weekly_buy_dollars)} of the ones that rose most over the last 20 days, and sells when that trend turns down.${riskText(r)} After selling something, ${r.auto_wait_days?"it leaves it alone for "+r.auto_wait_days+(r.auto_wait_days==1?" day":" days"):"it can buy it again at the next scan"}.${r.also_mine&&r.symbols.length?" It also buys "+usd(r.weekly_buy_dollars)+" of each thing on your list once a week: "+r.symbols.join(", ")+".":""}`:`It buys ${usd(r.weekly_buy_dollars)} of each stock or coin on your list once a week.`)+(r.trail_percent?` It sells anything that is down ${r.sell_if_down_percent}%. Once something is up ${r.sell_if_up_percent}%, it keeps it while it climbs and sells when it drops ${r.trail_percent}% from its high.`:` It also sells anything that is up ${r.sell_if_up_percent}% or down ${r.sell_if_down_percent}%.`);
- show()}catch(e){failed=true;say(e instanceof TypeError?"The app isn't running. Open it again.":e.message)}}
+ show()}catch(e){failed=true;say(e instanceof TypeError?VIEW?"Can't reach your computer.":"The app isn't running. Open it again.":e.message)}}
 const stratName=r=>r.strategy=="dip"?"Buy the dip":"Momentum",isDip=r=>r.auto_pick&&r.strategy=="dip";const riskName=r=>r.risk_level[0].toUpperCase()+r.risk_level.slice(1),riskText=r=>({safe:" At the Safe level it buys only the calmest third of those stocks and large funds like SPY, and no coins.",moderate:" At the Moderate level it buys only the middle third of those stocks by risk"+(r.strategy=="dip"?".":", and at most one coin.")}[r.risk_level]||"");
 function fill(){for(const i of $("rf").querySelectorAll("input,select"))if(i.type=="checkbox")i.checked=!!rules[i.name];else i.value=rules[i.name];vis();edited(false)}
 const STRATS=__STRATS__,stratSel=document.querySelector("#rf [name=strategy]");
@@ -2791,7 +2929,10 @@ $("quit").onclick=async()=>{if(confirm("Stop all tests and quit?\n\nThey keep wh
 $("rf").oninput=()=>{edited(true);$("rm").textContent="";warn()};$("ru").onclick=()=>{fill();warn()};
 $("rf").onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData($("rf")));for(const i of $("rf").querySelectorAll("input[type=checkbox]"))b[i.name]=i.checked;
  try{await call("/api/rules",b);dirty=false;await load();$("rm").textContent=running?"Saved. The bot will use these at its next check.":"Saved."}catch(x){$("rm").textContent=x.message;if(/"(Dollars per buy|Most in one)/.test(x.message)&&$("rf").classList.contains("simple"))rulesView(true)}};
-let vdirty=false,vto=[];$("vf").oninput=e=>{if(e.target!=$("va"))vdirty=true};
+function phoneBox(p){badge($("fb"),!p.address?"Off":p.working?"On":"Problem",!p.address?"":p.working?"yes":"bad");$("fs").hidden=!!p.address;$("fa").hidden=!p.address;$("ff").textContent=p.address||"";if(!$("ft").disabled){$("ft").textContent=p.address?"Turn off":"Turn on";$("ft").className=p.address?"quiet":""}$("ft").dataset.on=p.address?"1":""}
+$("ft").onclick=async()=>{const on=!$("ft").dataset.on;$("ft").disabled=true;$("ft").textContent=on?"Turning on":"Turning off";$("fe").hidden=$("fk").hidden=true;try{const d=await call("/api/phone",{on});if(d.approve){$("fl").href=d.approve;$("fk").hidden=false}}catch(x){$("fe").textContent=x.message;$("fe").hidden=false}$("ft").disabled=false;await pulse()};
+$("fc").onclick=async()=>{try{await navigator.clipboard.writeText($("ff").textContent);$("fc").textContent="Copied";setTimeout(()=>$("fc").textContent="Copy",2000)}catch(e){getSelection().selectAllChildren($("ff"))}};
+let vdirty=false,vhold=0,vto=[];$("vf").oninput=e=>{if(e.target!=$("va"))vdirty=true};
 function badge(e,text,kind){e.textContent=text;e.className="on-off"+(kind?" "+kind:"")}
 const vopen=new Set();let vkey="";
 function people(){const L=live();$("vl").replaceChildren(...vto.map(p=>{const l=el("li"),top=el("div",null,"who"),b=el("button","Remove"),d=el("details"),q=el("summary"),n=p.tests&&L.filter(t=>p.tests.includes(t.id)),name=()=>q.textContent=!p.tests?"All tests":!n.length?"Choose their tests":n.length==1?n[0].name:n.length+" of "+L.length+" tests";
@@ -2804,10 +2945,10 @@ function addPeople(){mailError();for(const p of $("va").value.split(/[\s,;]+/).f
 $("vp").onclick=()=>{addPeople();$("va").focus()};$("va").onkeydown=e=>{if(e.key=="Enter"){e.preventDefault();addPeople()}};
 function mailBox(m){if(!vdirty&&!$("va").value&&!$("vf").contains(document.activeElement)){$("v1").value=m.from;$("v2").value="";const k=JSON.stringify([m.to,live().map(t=>[t.id,t.name])]);if(k!=vkey||vto.length!=m.to.length){vkey=k;vto=m.to.map(p=>({...p}));people()}$("v3").checked=m.daily;$("v4").checked=m.warnings;$("v5").checked=m.trades}$("v2").placeholder=m.has_password?"Saved. Leave empty to keep it":"16 letters";$("vh").hidden=m.has_password;
  const on=m.ready&&(m.daily||m.warnings||m.trades),n=m.to.length;badge($("vb"),m.error?"Problem":on?"On":"Off",m.error?"bad":on?"yes":"");
- if($("vf").dataset.busy)return;$("vm").textContent=m.error?m.error:!m.ready?"":!on?"Nothing is turned on, so it won't send anything.":"Sending to "+n+(n==1?" person.":" people.")+(m.sent?" Last email sent "+ago(Date.now()/1000-m.sent)+".":"")}
+ if($("vf").dataset.busy||Date.now()<vhold)return;$("vm").textContent=m.error?m.error:!m.ready?"":!on?"Nothing is turned on, so it won't send anything.":"Sending to "+n+(n==1?" person.":" people.")+(m.sent?" Last email sent "+ago(Date.now()/1000-m.sent)+".":"")}
 async function saveMail(test){if($("vf").dataset.busy||!addPeople())return;$("vf").dataset.busy=1;$("vm").textContent=test?"Sending":"Saving";$("vf").querySelectorAll("button").forEach(b=>b.disabled=true);$("ve").hidden=true;let done="";
  try{if(!test||vdirty)await call("/api/mail",{from:$("v1").value,password:$("v2").value,to:vto,daily:$("v3").checked,warnings:$("v4").checked,trades:$("v5").checked});vdirty=false;vkey="";$("v2").value="";if(test){await call("/api/mail-test",{});done="Test email sent. If it isn't there in a minute, check the spam folder."}else done=$("v1").value.trim()?"Saved. Send a test email to check it.":"Saved. Emails are off."}catch(x){$("ve").textContent=x.message;$("ve").hidden=false}
- delete $("vf").dataset.busy;$("vf").querySelectorAll("button").forEach(b=>b.disabled=false);await pulse();if(done)$("vm").textContent=done}
+ delete $("vf").dataset.busy;$("vf").querySelectorAll("button").forEach(b=>b.disabled=false);await pulse();if(done){$("vm").textContent=done;vhold=Date.now()+4000}}
 $("vf").onsubmit=e=>{e.preventDefault();document.activeElement.blur();saveMail(false)};$("vt").onclick=()=>saveMail(true);
 let hdirty=false;$("hl").oninput=()=>hdirty=true;
 $("hf").onsubmit=async e=>{e.preventDefault();$("hl").blur();if(await act("/api/alert",{link:$("hl").value})){hdirty=false;pulse()}};
@@ -2845,9 +2986,9 @@ function shine(){if(!beat||!tests||updating)return;if(all){const L=live(),n=L.fi
  if(!t.running)light("off","Stopped",t.connecting?"Connecting to Alpaca.":t.stopped=="loss"?"It reached its total loss limit, so it sold everything.":t.stopped=="sold"?"You sold everything in this test.":l);
  else if(t.ok&&t.selling)light("warn","Selling everything","Then it stops. "+l);
  else if(t.ok&&t.paused)light("warn","Paused until tomorrow","It hit its daily loss limit, so it sold everything.");else if(t.ok)light("on",t.no_buying?"Running, buying paused":"Running",l+(beat.awake?" Keeping this computer awake.":""));else light("warn","Not getting through",l+" See Activity on the Overview tab for the reason.")}
-async function pulse(){try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;badge($("hb"),!d.alert.link?"Off":d.alert.error?"Problem":"On",!d.alert.link?"":d.alert.error?"bad":"yes");$("hs2").textContent=!d.alert.link?"":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;mailBox(d.mail);
+async function pulse(){if(VIEW&&document.hidden)return;try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}if(!VIEW){$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;badge($("hb"),!d.alert.link?"Off":d.alert.error?"Problem":"On",!d.alert.link?"":d.alert.error?"bad":"yes");$("hs2").textContent=!d.alert.link?"":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;mailBox(d.mail);phoneBox(d.phone)}
  if(!mine()||mine().ended){const L=live(),m=L.find(t=>t.id==memo())||L[0];const was=sel;sel=m?m.id:null;connected=null;if(sel&&was!==sel)load()}
- buttons();pills();own();showTests();show();shine();cards();if(fresh&&all)load()}catch(e){if(e instanceof TypeError&&updating&&Date.now()-(updating===true?updating=Date.now():updating)<60000){light("warn","Updating","This page will refresh by itself.")}else if(e instanceof TypeError){beat=null;light("off","App is closed","Your tests are not running. Open it again.")}else if(/out of date/.test(e.message))location.reload();else say(e.message)}}
+ buttons();pills();own();showTests();show();shine();cards();if(fresh&&all)load()}catch(e){if(e instanceof TypeError&&updating&&Date.now()-(updating===true?updating=Date.now():updating)<60000){light("warn","Updating","This page will refresh by itself.")}else if(e instanceof TypeError){beat=null;light("off",VIEW?"Can't reach your computer":"App is closed",VIEW?"It may be asleep, or the app is closed. Check that Tailscale is on.":"Your tests are not running. Open it again.")}else if(/out of date/.test(e.message))location.reload();else say(e.message)}}
 // ---- value over time
 let vat=0,vid=null;
 async function valueGraph(id){if($("vg").parentNode.offsetParent===null)return;if(vid==id&&Date.now()-vat<60000)return;if(vid!=id){$("vg").replaceChildren();$("vk").hidden=true}vid=id;vat=Date.now();try{const d=await call("/api/value",null,id);if(id==sel&&!all){if($("vg").clientWidth)drawValue(d);else vat=0}}catch(e){vat=0}}
@@ -2893,6 +3034,7 @@ function draw(){const d=gd,P=d.points.map(([t,v])=>[d.daily?+new Date(t.slice(0,
  $("gc").replaceChildren(g,tip);const b=at.some(t=>t.side=="buy"),z=at.some(t=>t.side=="sell");
  $("gk").textContent=(b||z?(b?"Up triangle: the bot bought. ":"")+(z?"Down triangle: the bot sold. ":""):"")+(gs.includes("/")?"":"Stock prices come from one exchange (IEX), so they can differ slightly from other sites.")}
 let rz;addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(()=>{if($("gd").open&&gd)draw();if(sel&&!all){vat=0;valueGraph(sel)}},150)});
+if(VIEW)document.addEventListener("visibilitychange",()=>{if(!document.hidden){pulse();load()}});
 pulse();setInterval(pulse,5000);setInterval(shine,1000);setInterval(()=>{if(connected!==null||failed||sel)load()},10000);
 </script></body></html>"""
 
@@ -2901,14 +3043,34 @@ def clean(text):
     return "".join(c for c in str(text) if "!" <= c <= "~")
 
 
+def page(token, colors, view=False):
+    return (PAGE.replace("__TOKEN__", token).replace("__LOOK__", colors)
+            .replace("__RULES__", rule_boxes())
+            .replace("__STRATS__", json.dumps(bot.STRATEGIES))
+            .replace("__DEFAULTS__", json.dumps(bot.DEFAULT_RULES))
+            .replace("__W2__", wizard_boxes(2)).replace("__W3__", wizard_boxes(3))
+            .replace("__W4__", wizard_boxes(4))
+            .replace("__VERSION__", VERSION)
+            .replace("__NAME__", NAME)
+            .replace("__GET_NEW__", f"When {SHARED_BY} sends you one, put the zip in the folder "
+                     "this app is in, and it will show up here." if SHARED_BY else "")
+            .replace("__SHARED__", f". Made by {SHARED_BY}. If you want something in the app "
+                     f"changed, ask {SHARED_BY}." if SHARED_BY else "")
+            .replace("__HEAD__", '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-'
+                     'capable" content="yes"><meta name="apple-mobile-web-app-title" content="Stock bot">'
+                     '<link rel="apple-touch-icon" href="/icon.png"><link rel="icon" href="/icon.png">' if view else "")
+            .replace("__VIEW__", "true" if view else "false").replace("__BODY__", ' class="view"' if view else "")
+            .replace("__MONEY__", "look only, fake money" if view else "fake money"))
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def reply(self, code, body, kind="application/json"):
-        data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        data = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body)).encode()
         self.send_response(code)
-        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Type", kind if isinstance(body, bytes) else kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
@@ -2950,18 +3112,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, CHANGED_PAGE.replace("__NAME__", NAME).replace("__OWNER__", SHARED_BY),
                            "text/html")
             elif not changed and self.allowed(need_token=False):
-                self.reply(200, PAGE.replace("__TOKEN__", TOKEN).replace("__LOOK__", look())
-                           .replace("__RULES__", rule_boxes())
-                           .replace("__STRATS__", json.dumps(bot.STRATEGIES))
-                           .replace("__DEFAULTS__", json.dumps(bot.DEFAULT_RULES))
-                           .replace("__W2__", wizard_boxes(2)).replace("__W3__", wizard_boxes(3))
-                           .replace("__W4__", wizard_boxes(4))
-                           .replace("__VERSION__", VERSION)
-                           .replace("__NAME__", NAME)
-                           .replace("__GET_NEW__", f"When {SHARED_BY} sends you one, put the zip in the folder "
-                                    "this app is in, and it will show up here." if SHARED_BY else "")
-                           .replace("__SHARED__", f". Made by {SHARED_BY}. If you want something in the app "
-                                    f"changed, ask {SHARED_BY}." if SHARED_BY else ""), "text/html")
+                self.reply(200, page(TOKEN, look()), "text/html")
             return
         work = {"/api/overview": overview,
                 "/api/status": lambda: status(find(test_id)),
@@ -2994,6 +3145,8 @@ class Handler(BaseHTTPRequestHandler):
                 return import_settings(d.get("text"))
             if path == "/api/check":
                 return check_setup(clean(d["key"]), clean(d["secret"]), d.get("symbols"))
+            if path == "/api/phone":
+                return set_phone(d["on"] is True)
             if path == "/api/watch":
                 set_watched(d["symbol"], d["on"] is True)
             elif path == "/api/taxrates":
@@ -3058,6 +3211,45 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_api(work)
 
 
+class PhoneHandler(Handler):
+    """What a phone may see. It can look, but every request to change something is refused."""
+
+    LOOK = ("/api/overview", "/api/status", "/api/chart", "/api/value", "/api/daily", "/api/recap", "/api/taxes",
+            "/api/market", "/api/insights", "/api/details")
+
+    def allowed(self, need_token=True):
+        saved = phone_settings()
+        host, who = self.headers.get("Host", "").lower(), self.headers.get("Tailscale-User-Login", "")
+        # Tailscale adds who is asking, and removes that header if anyone tries to send their own.
+        if not saved or host.removesuffix(":443") != saved["host"] or who.lower() != saved["login"].lower():
+            self.reply(403, {"error": "Not allowed"})
+            return False
+        if need_token and self.headers.get("X-Token") != PHONE_TOKEN:
+            self.reply(403, {"error": "This page is out of date. Refresh it."})
+            return False
+        return True
+
+    def do_GET(self):
+        path, _, _ = self.split()
+        if path == "/":
+            if self.allowed(need_token=False):
+                self.reply(200, page(PHONE_TOKEN, "device", view=True), "text/html")
+        elif path == "/icon.png":
+            if self.allowed(need_token=False):
+                self.reply(200, phone_icon(), "image/png")
+        elif path == "/api/overview":
+            if self.allowed():
+                self.handle_api(lambda: {**overview(), "mail": None, "alert": None, "phone": None, "newer": None})
+        elif path in self.LOOK:
+            super().do_GET()
+        else:
+            self.reply(404, {"error": "Not found"})
+
+    def do_POST(self):
+        self.close_connection = True
+        self.reply(403, {"error": "The phone view can only look"})
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     # On Windows, address reuse would let two copies share the port.
@@ -3105,6 +3297,11 @@ def main():
                              args=(test, bool(resume or auto_on()) and bool(test.info.get("on")))).start()
     threading.Thread(target=keep_pinging, daemon=True).start()
     threading.Thread(target=keep_mailing, daemon=True).start()
+    if phone_settings():
+        try:
+            start_phone_server()
+        except OSError:
+            print(f"The phone view is off, because another program is using port {PHONE_PORT}.")
     if not SHARED_BY:
         threading.Thread(target=keep_looking, daemon=True).start()
     print(f"App is open at {url}\nIf you started it from this window, keep this window open while the bot runs.")
@@ -3114,6 +3311,7 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nApp closed.")
+    stop_phone_server()
     if update_after:
         server.server_close()
         restart(BOT_RESUME="1")
