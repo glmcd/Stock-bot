@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "39"
+VERSION = "40"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -2053,7 +2053,7 @@ summary{cursor:pointer;font-size:18px;font-weight:600}#log{margin-top:8px}#log d
 #bar{position:relative;width:100%;display:flex;gap:10px;align-items:center;padding:4px 0 10px}
 #sw{display:flex;align-items:center;gap:10px;min-width:0;max-width:440px;background:var(--bg);color:var(--ink);border-color:var(--edge)}#sw .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sw::after{content:"";width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);flex:none;margin-left:4px}#sw[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
-#add-test{white-space:nowrap}
+#add-test,#back{white-space:nowrap}.first{display:flex;justify-content:flex-end;align-items:flex-start;gap:20px;margin-bottom:24px}.first .do{flex:1 1 auto;margin:0 auto 0 0}#back{flex:none}@media(max-width:640px){.first{flex-direction:column-reverse;align-items:flex-end;gap:12px}.first .do{width:100%;max-width:none}}#back::before{content:"";display:inline-block;width:7px;height:7px;border:solid;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(45deg);margin-right:8px}
 #pills{position:absolute;z-index:5;top:100%;left:0;width:min(440px,100%);max-height:min(60vh,460px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:6px}
 #pills button{display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:9px 12px;border:0;background:none;color:var(--ink);font-weight:500;text-align:left}#pills button:hover{background:var(--wash)}#pills .nm{overflow-wrap:anywhere}
 #pills button[aria-current]{background:var(--wash);font-weight:600}#pills #all-tests{border-bottom:1px solid var(--line);border-radius:6px 6px 0 0;margin-bottom:4px}
@@ -2100,6 +2100,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 <section class="sub">Version __VERSION____SHARED__</section></div></header>
 <nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="recap">Recap</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button data-tab="tests">Tests</button></nav></div></div>
 <main class="wrap"><p id="msg" role="alert" hidden></p>
+<div id="top" class="first" hidden><div id="do" class="do"><h2>What it's doing</h2><div id="dt"></div><div class="btns" id="db"></div></div><button id="back" class="quiet small" hidden>Back to all tests</button></div>
 <section id="new" class="block" hidden><h2 id="nh">New test</h2><div id="nr" class="soft">Use paper keys for the same Alpaca account this test used before. If you no longer have them, select that account in the Alpaca dashboard and generate new ones. The test keeps its results, rules, and holdings, and starts right away.</div><div id="ni" class="soft">Each test needs its own Alpaca paper account. In the Alpaca dashboard, click the account number, choose "Open New Paper Account", then generate keys for it.</div>
 <div id="wn" class="soft" style="margin-top:12px"></div><div id="wp" aria-hidden="true"><i></i></div>
 <form id="nf" class="narrow" novalidate>
@@ -2130,7 +2131,6 @@ __W2__</section>
 
 <div id="all" hidden><div id="cards"></div></div>
 <div data-panel="overview" hidden>
-<div id="do" class="do"><h2>What it's doing</h2><div id="dt"></div><div class="btns" id="db"></div></div>
 <section class="block"><div class="value" id="eq"></div><div><span id="today"></span><span id="since"></span></div><div id="vs" class="vs"></div><div id="vg" class="vg"></div><div id="vk" class="key" hidden><span>This test</span><span class="k2">Same money in SPY</span></div><div class="soft" id="state" style="margin-top:12px"></div></section>
 <section class="block"><div class="rh"><h2>Holding now</h2><button id="bn" class="quiet small">Buy a stock or coin</button></div><div id="hs"></div><div id="tg" class="tog"></div><div id="pos"></div></section>
 <section class="block" id="sb" hidden><h2>Sold recently</h2><div class="soft" style="margin-bottom:6px">Changed your mind? You can buy these again.</div><div id="sl"></div></section>
@@ -2193,6 +2193,7 @@ function show(){if(!tests)return;const any=live().length,make=creating||!any,own
  if(make&&($("new").hidden||wfor!==again))wizOpen();$("new").hidden=!make;if(make)wizPaint();$("nc").hidden=!any&&!again;$("tabs").hidden=!any;$("toggle").hidden=!any;$("toggle").classList.toggle("gone",make||all||!connected);$("mine").hidden=!sel||all;
  $("login").hidden=make||all||!own||connected!==false||connecting;$("wait").hidden=make||all||!own||!(connecting&&connected===false);
  document.querySelectorAll("[data-panel]").forEach(p=>{const n=p.dataset.panel;p.hidden=make?!(n=="tests"&&!any&&tests.length):n!=tab||(own&&(all||!connected))});
+ $("do").hidden=document.querySelector("[data-panel=overview]").hidden;$("back").hidden=any<2||grid;$("top").hidden=$("do").hidden&&$("back").hidden;
  document.querySelectorAll("[data-tab]").forEach(b=>b.dataset.tab==tab&&!make?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"))}
 // ---- do the rules add up? These only warn. Nothing is blocked.
 let board=null,warned="";
@@ -2336,6 +2337,7 @@ $("xf").onsubmit=async e=>{e.preventDefault();try{await call("/api/taxrates",{sh
 setInterval(()=>{if(tab=="taxes"&&!creating&&beat&&Date.now()-xat>60000)loadTaxes()},5000);
 function taxReset(){xyear="";$("xb").replaceChildren();if(tab=="taxes")loadTaxes()}
 function recapReset(){taxReset();rday="";$("rb").replaceChildren();if(tab=="recap")loadRecap()}
+$("back").onclick=()=>{if(keepEdits())return;edited(false);openMenu(false);tab="overview";chooseAll();scrollTo(0,0);$("sw").focus({preventScroll:true})};
 function chooseAll(){if(keepEdits())return;edited(false);all=true;creating=false;again=null;say();pills();show();shine();load();recapReset()}
 function choose(id){if(id==sel&&!creating&&!all)return;if(id!=sel&&keepEdits())return;creating=all=false;again=null;if(id!=sel){sel=id;memo(id);connected=null;connecting=false;allTrades=false;edited(false);$("rm").textContent=$("em").textContent="";iat=0;for(const i of ["ig","is","it"])$(i).replaceChildren();
  document.querySelectorAll("[data-panel=overview],[data-panel=rules],[data-panel=insights]").forEach(p=>p.hidden=true)}say();buttons();pills();own();show();shine();load();recapReset()}

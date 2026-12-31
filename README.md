@@ -1,4 +1,4 @@
-# Greg's Stock test bot, version 39
+# Greg's Stock test bot, version 40
 
 Trades by itself with **fake money only**. It is locked to Alpaca's paper trading server.
 
@@ -41,7 +41,7 @@ An update has to contain matching `app.py` and `bot.py` files that are still loc
 Every test has its own paper account, rules, holdings, and results, and they all keep trading at the same time.
 
 - **Switch:** click the button at the top of the app and choose a test from the list. The dot shows if it is running.
-- **See them together:** choose **All tests** from the same list. It shows each test's value, holdings, and latest trades side by side. It appears once you have two or more.
+- **See them together:** choose **All tests** from the same list. It shows each test's value, holdings, and latest trades side by side. It appears once you have two or more. From anywhere else in the app, **Back to all tests** at the top right brings you back to it.
 - **Add:** click **New test** and follow the steps. It checks your keys, asks what the test should do, and shows everything for you to review before it creates the test. Each one needs its own Alpaca paper account and keys. In the dashboard, click the account number, then "Open New Paper Account".
 - **Compare:** the **Tests** tab lists them all. Compare percent, not dollars, if the starting amounts differ.
 - **End:** on the **Tests** tab. It leaves Overview, but the results stay in the list. Click **Run again** there to bring it back. It needs paper keys for the same Alpaca account.
