@@ -15,6 +15,8 @@ import re
 import secrets
 import shlex
 import shutil
+import smtplib
+import ssl
 import subprocess
 import sys
 import threading
@@ -25,6 +27,8 @@ import webbrowser
 import zipfile
 import zlib
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -32,7 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 import bot
 
 PORT = 8765
-VERSION = "42"
+VERSION = "43"
 NAME = "Greg's Stock test bot"
 UPDATES = "glmcd/Stock-bot"         # the GitHub page this app looks at for newer versions
 SHARED_BY = None                    # the owner's name, in a copy made for someone else
@@ -1839,6 +1843,217 @@ def keep_pinging():
         time.sleep(PING_EVERY)
 
 
+# ---------- emails from the bot ----------
+#
+# Sent through the person's own Gmail account, with an app password kept only on this computer.
+# The password is never shown on the page again, logged, or put in an email.
+
+MAIL = bot.HERE / "email.json"
+MAIL_PROGRESS = bot.HERE / "email_progress.json"     # what has been sent, so nothing is sent twice
+MAIL_KINDS = ("daily", "warnings", "trades")
+MOST_PEOPLE, TRADES_EVERY = 10, 900
+ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+")
+WARNINGS = ("TOTAL LOSS LIMIT", "DAILY LOSS LIMIT", "Daily loss limit reached", "Everything is sold",
+            "Alpaca rejected the keys", "Unexpected problem", "Paused until this is fixed")
+mail_lock = threading.RLock()
+mail_state = {"sent": None, "error": None, "blocked": False, "retry": 0.0, "trades": 0.0, "seen": {}}
+
+
+def mail_settings():
+    saved = read_json(MAIL)
+    return {"from": saved.get("from", ""), "password": saved.get("password", ""), "to": saved.get("to", []),
+            **{kind: saved.get(kind, kind != "trades") for kind in MAIL_KINDS}}
+
+
+def mail_ready(s):
+    return bool(s["from"] and s["password"] and s["to"])
+
+
+def mail_shown():
+    """What the page may see. Never the password."""
+    s = mail_settings()
+    return {**{k: v for k, v in s.items() if k != "password"}, "has_password": bool(s["password"]),
+            "ready": mail_ready(s), "sent": mail_state["sent"], "error": mail_state["error"]}
+
+
+def set_mail(d):
+    old = mail_settings()
+    sender = str(d.get("from") or "").strip()
+    password = re.sub(r"\s", "", str(d.get("password") or ""))
+    people = list(dict.fromkeys(re.split(r"[\s,;]+", str(d.get("to") or "").strip())))
+    people = [p for p in people if p]
+    if not sender:
+        password = ""                       # clearing the address turns emails off
+    elif not ADDRESS.fullmatch(sender):
+        raise ValueError(f"{sender[:60]} doesn't look like an email address")
+    elif password and not re.fullmatch(r"[A-Za-z0-9]{16}", password):
+        raise ValueError("that isn't an app password. Google's app passwords have 16 letters. "
+                         "Don't use your normal Gmail password")
+    elif not password:
+        if sender != old["from"] or not old["password"]:
+            raise ValueError("enter the app password for that Gmail address")
+        password = old["password"]
+    for person in people:
+        if not ADDRESS.fullmatch(person):
+            raise ValueError(f"{person[:60]} doesn't look like an email address")
+    if len(people) > MOST_PEOPLE:
+        raise ValueError(f"the list can have up to {MOST_PEOPLE} people")
+    new = {"from": sender, "password": password, "to": people, **{k: d.get(k) is True for k in MAIL_KINDS}}
+    with mail_lock:
+        if not mail_ready(old):
+            MAIL_PROGRESS.unlink(missing_ok=True)       # start from now, not with old news
+        temp = MAIL.with_name(MAIL.name + ".tmp")
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(new, f)
+        os.replace(temp, MAIL)
+        mail_state.update(error=None, blocked=False, retry=0.0)
+        if mail_ready(new):
+            mail_news(new)                              # remember where each test is now
+
+
+def send_mail(s, subject, lines):
+    """One separate email per person, so nobody sees the others' addresses."""
+    refused = []
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30, local_hostname="localhost",
+                              context=ssl.create_default_context()) as server:
+            server.login(s["from"], s["password"])
+            for person in s["to"]:
+                message = EmailMessage()
+                message["Subject"], message["To"] = subject, person
+                message["From"] = formataddr((NAME, s["from"]))
+                message["Date"], message["Message-ID"] = formatdate(localtime=True), make_msgid(domain="gmail.com")
+                message.set_content("\n".join(lines) + f"\n\n--\n{NAME}. This is paper trading, so all of the "
+                                    "money is fake.\nTo stop these emails, ask the person who runs the app to take "
+                                    "you off the list.\n")
+                try:
+                    server.send_message(message)
+                except (smtplib.SMTPRecipientsRefused, smtplib.SMTPDataError):
+                    refused.append(person)
+    except smtplib.SMTPAuthenticationError:
+        mail_state.update(blocked=True, error="Google didn't accept that Gmail address and app password. "
+                                              "Make a new app password and save it here.")
+        raise ValueError(mail_state["error"].rstrip(".")) from None
+    except (OSError, smtplib.SMTPException):
+        mail_state.update(retry=time.time() + 300, error="Couldn't reach Gmail. It will try again.")
+        raise ValueError("couldn't reach Gmail. Check the internet connection and try again") from None
+    mail_state.update(sent=time.time(), retry=0.0,
+                      error=f"Gmail couldn't send to {', '.join(refused)}." if refused else None)
+    if len(refused) == len(s["to"]):
+        raise ValueError(mail_state["error"].rstrip("."))
+
+
+def send_test_mail():
+    s = mail_settings()
+    if not mail_ready(s):
+        raise ValueError("save a Gmail address, its app password, and at least one person first")
+    with mail_lock:
+        send_mail(s, f"Test email from {NAME}", ["Emails from the bot are working.", "", "You will get: " + (", ".join(
+            name for kind, name in (("daily", "a summary after the market closes"), ("warnings", "warnings"),
+                                    ("trades", "every buy and sell")) if s[kind]) or "nothing yet") + "."])
+
+
+def cash_change(amount):
+    return f"{'-' if amount < 0 else '+'}${abs(amount):,.2f}"
+
+
+def daily_mail(day):
+    """The day's recap for each test, as plain text."""
+    lines = []
+    for test in active():
+        if day not in test.files.load_recaps():
+            continue
+        d = recap(test, day)
+        name = {k: f"{k} ({v})" for k, v in d["names"].items()}
+        lines += [test.info.get("name") or "Unnamed test",
+                  f"  {cash_change(d['change'])} ({d['percent']:+.1f}%), now at ${d['equity']:,.2f}"]
+        if d["spy"] is not None and not d["hold"]:
+            lines.append(f"  SPY: {d['spy']:+.1f}%")
+        for word, trades in (("Bought", d["bought"]), ("Sold", d["sold"])):
+            lines += [f"  {word} {name.get(bot.plain(t['symbol']), t['symbol'])}, ${t['dollars']:,.2f}: {t['reason']}"
+                      for t in trades]
+        if not d["bought"] and not d["sold"]:
+            lines.append("  No buys or sells.")
+        lines += [f"  Note: {note}" for note in d["notes"]] + [""]
+    return lines
+
+
+def mail_news(s):
+    """Collect what is new since the last email. Things that are turned off count as seen."""
+    progress = read_json(MAIL_PROGRESS)
+    first, seen = "tests" not in progress, progress.get("tests", {})
+    warnings, trades, newest, waiting = [], [], "", False
+    for test in active():
+        lines, rows = tail(test.files.activity, 10 ** 9), read_trades(test.files.trades)[::-1]
+        name = test.info.get("name") or "Unnamed test"
+        at = seen.get(test.id) or {"log": len(lines), "trades": len(rows)}
+        fresh = {"warnings": [x for x in lines[at["log"]:] if x[19:].strip().startswith(WARNINGS)],
+                 "trades": [t for t in rows[at["trades"]:] if t["status"] == "filled" and t["price"]]}
+        warnings += [f"{name}, {x[:16]}: {x[19:].strip()}" for x in fresh["warnings"]]
+        trades += [f"{name}, {t['time'][:16]}: {'Bought' if t['side'] == 'buy' else 'Sold'} "
+                   f"${float(t['shares']) * float(t['price']):,.2f} of {t['symbol']} at ${float(t['price']):,.6g} "
+                   f"({t['reason']})" for t in fresh["trades"]]
+        # Nothing new, or not wanted, so move along. Otherwise wait until the email has gone out.
+        seen[test.id] = {"log": at["log"] if s["warnings"] and fresh["warnings"] else len(lines),
+                         "trades": at["trades"] if s["trades"] and fresh["trades"] else len(rows)}
+        test.mail_marks = (len(lines), len(rows))
+        newest = max([newest, *test.files.load_recaps()])
+    for test in active():                   # give the other tests a little time to finish their recaps
+        waiting = waiting or (test.running() and newest not in test.files.load_recaps())
+    progress["tests"] = {t.id: seen[t.id] for t in active()}
+    if first or not s["daily"]:
+        progress["daily"] = newest
+    day = newest if newest > progress.get("daily", "") else None
+    if day and waiting and time.time() - mail_state["seen"].setdefault(day, time.time()) < 1200:
+        day = None
+    bot.write_file(MAIL_PROGRESS, json.dumps(progress))
+    return warnings if s["warnings"] else [], trades if s["trades"] else [], day
+
+
+def mail_sent(kind, value=None):
+    progress = read_json(MAIL_PROGRESS)
+    if kind == "daily":
+        progress["daily"] = value
+    else:
+        for test in active():
+            if test.id in progress["tests"] and hasattr(test, "mail_marks"):
+                progress["tests"][test.id]["log" if kind == "warnings" else "trades"] = test.mail_marks[kind == "trades"]
+    bot.write_file(MAIL_PROGRESS, json.dumps(progress))
+
+
+def mail_round():
+    """Send whatever is due. Called every minute."""
+    with mail_lock:
+        s = mail_settings()
+        if not mail_ready(s) or mail_state["blocked"] or time.time() < mail_state["retry"]:
+            return
+        warnings, trades, day = mail_news(s)
+        if warnings:
+            send_mail(s, "Warning from the bot", [*warnings[:40], "", "Open the app to see more."])
+            mail_sent("warnings")
+        if trades and time.time() - mail_state["trades"] >= TRADES_EVERY:
+            send_mail(s, f"The bot made {len(trades)} trade{'' if len(trades) == 1 else 's'}",
+                      trades[:60] + ([f"and {len(trades) - 60} more"] if len(trades) > 60 else []))
+            mail_state["trades"] = time.time()
+            mail_sent("trades")
+        if day:
+            lines = daily_mail(day)
+            if lines:
+                send_mail(s, f"Daily summary for {datetime.strptime(day, '%Y-%m-%d'):%A, %B %d}", lines)
+            mail_sent("daily", day)
+
+
+def keep_mailing():
+    while True:
+        try:
+            mail_round()
+        except ValueError:
+            pass                            # the reason is on the page
+        except Exception as e:              # a problem here must never stop later emails
+            mail_state.update(retry=time.time() + 300, error=f"Couldn't make an email ({type(e).__name__}). It will try again.")
+        time.sleep(60)
+
+
 # ---------- what the page shows ----------
 
 def tail(path, count):
@@ -1858,6 +2073,7 @@ def overview():
                 "checked": online["checked"], "error": online["error"],
                 "about": online["about"] if newer and newer is online["newer"] else ""},
             "loses": bool(newer) and not keeps_features(newer),
+            "mail": mail_shown(),
             "alert": {"link": read_json(SETTINGS).get("alert") or "", **last_ping}}
 
 
@@ -2116,7 +2332,7 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 .do{background:var(--wash);border-radius:8px;padding:14px 18px;margin-bottom:28px;max-width:760px}.do h2{font-size:15px;margin:0 0 2px}.do p{margin:2px 0}.do .btns{margin-top:10px}.tc .do{padding:10px 14px;margin:14px 0 0;font-size:14px}
 #st button.ch{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);border-color:var(--line);padding:12px 16px;margin-top:10px}#st button.ch:hover{background:var(--wash)}#st .ch span{display:block;font-weight:400;font-size:14px;color:var(--soft)}#st .ch.stop b{color:var(--down)}#st .btns{margin-top:14px}#st{width:min(520px,calc(100vw - 24px))}
 #sp{position:absolute;z-index:7;right:0;width:min(360px,100%);max-height:calc(100vh - 90px);overflow-y:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(12,20,38,.22);padding:4px 18px;font-size:15px}
-#sp section{padding:14px 0;border-top:1px solid var(--line)}#sp #se+section{border-top:0}#sp h2,#sp summary{font-size:15px;font-weight:600;margin:0}#sp label.tick{margin:0}#sp .tick .sub{display:block}#sp p,#sp ol{margin:8px 0;font-size:14px}#sp ol{padding-left:20px}#sp #se{margin:14px 0 0}#lk{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:8px}#hf{display:grid;gap:10px;justify-items:start}#hf label{width:100%}#hs2,#im{margin-top:6px}
+#sp section{padding:14px 0;border-top:1px solid var(--line)}#sp #se+section{border-top:0}#sp h2,#sp summary{font-size:15px;font-weight:600;margin:0}#sp label.tick{margin:0}#sp .tick .sub{display:block}#sp p,#sp ol{margin:8px 0;font-size:14px}#sp ol{padding-left:20px}#sp #se{margin:14px 0 0}#lk{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:8px}#hf{display:grid;gap:10px;justify-items:start}#hf label{width:100%}#hs2,#im,#vm{margin-top:6px}#vf{display:grid;gap:12px}#vf label:not(.tick) .sub{display:block;margin-top:4px}#vf .tick{margin:6px 0}textarea{display:block;width:100%;margin-top:4px;font:inherit;padding:8px 12px;border:1px solid var(--edge);border-radius:6px;background:var(--bg);color:var(--ink);resize:vertical}
 #nf section{display:grid;gap:16px}#nf h3{margin:0;outline:0}#nf .tick b{font-weight:600}#nf .tick .sub{display:block}#we{color:var(--down);margin:0}
 .rv{border-top:1px solid var(--line);padding-top:10px}.rv .gh{padding:0 0 4px}.rv dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;margin:0;font-size:14px}.rv dt{color:var(--soft)}.rv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #td{background:var(--wash);border-radius:8px;padding:18px;margin-top:14px}
@@ -2131,6 +2347,13 @@ dialog{width:min(780px,calc(100vw - 24px));border:1px solid var(--line);border-r
 <section><details><summary>Email me if the bot stops</summary><p class="soft">A free outside service, Healthchecks.io, waits for a signal from this app every 5 minutes. If the signals stop, because the computer slept, lost internet, or the app closed, it emails you. The signal holds no account details.</p>
 <ol class="soft"><li>Sign up at healthchecks.io and create a check.</li><li>Set its Period to 5 minutes and its Grace Time to 10 minutes.</li><li>Copy its ping link and paste it here.</li></ol>
 <form id="hf"><label>Ping link<input id="hl" placeholder="https://hc-ping.com/" autocomplete="off" spellcheck="false"></label><button class="quiet small">Save</button></form></details><div id="hs2" class="sub" role="status"></div></section>
+<section><details id="vd"><summary>Emails from the bot</summary><p class="soft">The bot sends these from a Gmail account you choose. Use a new account made just for this, not your main one.</p>
+<ol class="soft"><li>In that Gmail account, turn on 2-Step Verification.</li><li>Go to myaccount.google.com/apppasswords, type a name, and create a password.</li><li>Copy the 16 letters and paste them here.</li></ol>
+<form id="vf" autocomplete="off"><label>Gmail address to send from<input id="v1" type="email" autocomplete="off" spellcheck="false" placeholder="mybot@gmail.com"></label><label>App password<input id="v2" type="password" autocomplete="new-password"><span class="sub">Saved only on this computer. It isn't shown again.</span></label>
+<label>Send to<textarea id="vl" rows="3" spellcheck="false" placeholder="you@example.com"></textarea><span class="sub">One address per line, up to 10. Only add people who want these.</span></label>
+<div><label class="tick"><input id="v3" type="checkbox"><span>Summary after the market closes</span></label><label class="tick"><input id="v4" type="checkbox"><span>Warnings<span class="sub">When a test hits a loss limit, sells everything, or stops because of a problem.</span></span></label><label class="tick"><input id="v5" type="checkbox"><span>Every buy and sell<span class="sub">Grouped, at most one email every 15 minutes.</span></span></label></div>
+<p id="ve" class="down" role="alert" style="margin:0" hidden></p>
+<div class="btns"><button class="small">Save</button><button type="button" id="vt" class="quiet small">Send a test email</button></div></form></details><div id="vm" class="sub" role="status"></div></section>
 <section id="iconbox"><button id="icon" class="quiet small">Make an app icon</button><div id="im" class="sub" role="status">For your Dock, so you don't need Terminal.</div></section>
 <section class="sub">Version __VERSION____SHARED__</section></div></header>
 <nav id="tabs" aria-label="Sections" hidden><button data-tab="overview">Overview</button><button data-tab="market">Market</button><button data-tab="rules">Rules</button><button data-tab="recap">Recap</button><button data-tab="insights">Insights</button><button data-tab="taxes">Taxes</button><button data-tab="tests">Tests</button></nav></div></div>
@@ -2523,6 +2746,13 @@ $("quit").onclick=async()=>{if(confirm("Stop all tests and quit?\n\nThey keep wh
 $("rf").oninput=()=>{edited(true);$("rm").textContent="";warn()};$("ru").onclick=()=>{fill();warn()};
 $("rf").onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData($("rf")));for(const i of $("rf").querySelectorAll("input[type=checkbox]"))b[i.name]=i.checked;
  try{await call("/api/rules",b);dirty=false;await load();$("rm").textContent=running?"Saved. The bot will use these at its next check.":"Saved."}catch(x){$("rm").textContent=x.message;if(/"(Dollars per buy|Most in one)/.test(x.message)&&$("rf").classList.contains("simple"))rulesView(true)}};
+let vdirty=false;$("vf").oninput=()=>{vdirty=true};
+function mailBox(m){if(!vdirty&&!$("vf").contains(document.activeElement)){$("v1").value=m.from;$("v2").value="";$("vl").value=m.to.join("\n");$("v3").checked=m.daily;$("v4").checked=m.warnings;$("v5").checked=m.trades}$("v2").placeholder=m.has_password?"Saved. Leave empty to keep it":"";
+ if($("vf").dataset.busy)return;const n=m.to.length;$("vm").textContent=m.error?m.error:!m.ready?"Off.":!(m.daily||m.warnings||m.trades)?"Off. Nothing is ticked.":"On, for "+n+(n==1?" person.":" people.")+(m.sent?" Last email sent "+ago(Date.now()/1000-m.sent)+".":"")}
+async function saveMail(test){if($("vf").dataset.busy)return;$("vf").dataset.busy=1;$("vm").textContent=test?"Sending":"Saving";$("vf").querySelectorAll("button").forEach(b=>b.disabled=true);$("ve").hidden=true;let done="";
+ try{if(!test||vdirty)await call("/api/mail",{from:$("v1").value,password:$("v2").value,to:$("vl").value,daily:$("v3").checked,warnings:$("v4").checked,trades:$("v5").checked});vdirty=false;$("v2").value="";if(test){await call("/api/mail-test",{});done="Test email sent. If it isn't there in a minute, check the spam folder."}else done=$("v1").value.trim()?"Saved. Send a test email to check it.":"Saved. Emails are off."}catch(x){$("ve").textContent=x.message;$("ve").hidden=false}
+ delete $("vf").dataset.busy;$("vf").querySelectorAll("button").forEach(b=>b.disabled=false);await pulse();if(done)$("vm").textContent=done}
+$("vf").onsubmit=e=>{e.preventDefault();document.activeElement.blur();saveMail(false)};$("vt").onclick=()=>saveMail(true);
 let hdirty=false;$("hl").oninput=()=>hdirty=true;
 $("hf").onsubmit=async e=>{e.preventDefault();$("hl").blur();if(await act("/api/alert",{link:$("hl").value})){hdirty=false;pulse()}};
 $("hbtn").onclick=async()=>{if(confirm("Replace this test's rules with buy and hold SPY?")){edited(false);await act("/api/hold",{})}};
@@ -2559,7 +2789,7 @@ function shine(){if(!beat||!tests||updating)return;if(all){const L=live(),n=L.fi
  if(!t.running)light("off","Stopped",t.connecting?"Connecting to Alpaca.":t.stopped=="loss"?"It reached its total loss limit, so it sold everything.":t.stopped=="sold"?"You sold everything in this test.":l);
  else if(t.ok&&t.selling)light("warn","Selling everything","Then it stops. "+l);
  else if(t.ok&&t.paused)light("warn","Paused until tomorrow","It hit its daily loss limit, so it sold everything.");else if(t.ok)light("on",t.no_buying?"Running, buying paused":"Running",l+(beat.awake?" Keeping this computer awake.":""));else light("warn","Not getting through",l+" See Activity on the Overview tab for the reason.")}
-async function pulse(){try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;$("hs2").textContent=!d.alert.link?"Off.":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;
+async function pulse(){try{const d=await call("/api/overview");beat={awake:d.awake,at:Date.now()};const fresh=!tests;tests=d.tests;if(!updating){$("ub").classList.toggle("new",!!d.newer);$("ub").textContent=d.newer?"Update ready":"Update";$("nb").hidden=!d.newer;$("nt").textContent=d.newer?"Version "+d.newer+" is ready":"You have version __VERSION__";$("nw").textContent=d.loses?"Careful: this version doesn't have risk levels or Buy the dip. Updating would switch Buy the dip tests to Momentum.":d.newer?"It takes a few seconds, and your tests carry on by themselves.":d.online?"":"No newer version was found. __GET_NEW__";const o=d.online;$("nu").hidden=!o||!!d.newer;if(o){if(d.newer&&o.about)$("nw").prepend(el("div","What changed: "+o.about));if(!d.newer)$("nw").textContent=o.error?o.error+" It tries again every hour.":o.checked?"This is the newest version. Last checked GitHub "+ago(Date.now()/1000-o.checked)+".":"Checking GitHub."}}if(fresh&&live().length>1)all=true;else if(all&&live().length<2){all=false;connected=null;load()}$("auto").checked=d.auto;if(document.activeElement!=$("hl")&&!hdirty)$("hl").value=d.alert.link;$("hs2").textContent=!d.alert.link?"Off.":d.alert.error?"Couldn't send the last signal: "+d.alert.error:d.alert.at?"On. Last signal sent "+ago((Date.now()/1000-d.alert.at))+".":"On.";$("iconbox").hidden=!d.mac;mailBox(d.mail);
  if(!mine()||mine().ended){const L=live(),m=L.find(t=>t.id==memo())||L[0];const was=sel;sel=m?m.id:null;connected=null;if(sel&&was!==sel)load()}
  buttons();pills();own();showTests();show();shine();cards();if(fresh&&all)load()}catch(e){if(e instanceof TypeError&&updating&&Date.now()-(updating===true?updating=Date.now():updating)<60000){light("warn","Updating","This page will refresh by itself.")}else if(e instanceof TypeError){beat=null;light("off","App is closed","Your tests are not running. Open it again.")}else if(/out of date/.test(e.message))location.reload();else say(e.message)}}
 // ---- value over time
@@ -2720,6 +2950,10 @@ class Handler(BaseHTTPRequestHandler):
                 start_update(self.server)
             elif path == "/api/quit":
                 threading.Thread(target=quit_app, args=(self.server,), daemon=True).start()
+            elif path == "/api/mail":
+                set_mail(d)
+            elif path == "/api/mail-test":
+                send_test_mail()
             elif path == "/api/alert":
                 set_alert(d["link"])
             elif path == "/api/look":
@@ -2814,6 +3048,7 @@ def main():
             threading.Thread(target=connect_saved, daemon=True,
                              args=(test, bool(resume or auto_on()) and bool(test.info.get("on")))).start()
     threading.Thread(target=keep_pinging, daemon=True).start()
+    threading.Thread(target=keep_mailing, daemon=True).start()
     if not SHARED_BY:
         threading.Thread(target=keep_looking, daemon=True).start()
     print(f"App is open at {url}\nIf you started it from this window, keep this window open while the bot runs.")
